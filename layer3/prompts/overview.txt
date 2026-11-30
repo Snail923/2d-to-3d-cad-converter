@@ -1,0 +1,13 @@
+# version: 1.0.0
+TASK: overview
+Stage A: full-floor overview of {drawing}. Units of the drawing: {units}. Scale: one image pixel ≈ {mpp} m.
+The three images show the whole floor: ORIGINAL, RECONSTRUCTED, OVERLAY (with legend). Grid: {grid} cells per side.
+
+Do NOT try to check every element at this size. Find the AREAS that need a closer look: red unexplained lines,
+walls or rooms present in the ORIGINAL but not in the RECONSTRUCTED image, rooms without doors, missing windows on
+the facade, magenta conflicts, odd room shapes.
+
+Areas the geometry checks already flagged (cells, reason): {flagged}
+
+Return "regions": up to 12 areas, each a list of grid cells, a reason and a priority (0-1). Use "findings" only for
+problems that are clearly visible at this scale (for example a whole room missing).

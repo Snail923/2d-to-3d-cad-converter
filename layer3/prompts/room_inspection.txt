@@ -1,0 +1,19 @@
+# version: 1.0.0
+TASK: room
+Stage B: inspect room R1 ({room_name}, {room_area} m²). Images: ORIGINAL, RECONSTRUCTED, OVERLAY of the same area
+(grid {grid}x{grid}). R1 is the room in focus; neighbouring rooms are partly visible.
+
+Check, for R1:
+- Are all of R1's boundaries represented by walls (or intentional open sides)? Missing walls? Wrong wall connections?
+- Unexplained gaps in the boundary? Duplicated wall segments?
+- Door openings: does every drawn door / passage into R1 exist in the reconstruction? Is R1 reachable?
+- Windows: missing, misplaced, or a window that is really a sliding door / wardrobe?
+- Does the reconstructed outline of R1 match the original? Does R1 connect correctly to its neighbours?
+- Objects classified wrongly (furniture read as a wall, a wall read as furniture)?
+For each problem give a finding. If R1 is correct, return one finding with issue_type "confirmed_correct".
+
+Symbol reference (how elements are drawn):
+{catalog}
+
+METADATA:
+{metadata}

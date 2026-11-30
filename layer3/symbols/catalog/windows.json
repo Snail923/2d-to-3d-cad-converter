@@ -1,0 +1,37 @@
+{
+  "_doc": "Window symbols (see doors.json for the fields).",
+  "symbols": [
+    {
+      "symbol_id": "window_in_wall",
+      "category": "window",
+      "guideline_term": "Window",
+      "description": "Inside an exterior wall the two face lines stop and 2-4 thin parallel lines (frame, glass) run along the wall over the window width, often with jamb lines across the wall at both ends. No arc.",
+      "geometric_features": {"parallel_lines_within_wall_thickness": true, "has_swing_arc": false, "host": "exterior_wall"},
+      "typical_proportions": {"width_m": [0.4, 3.0], "glazing_lines": [1, 4]},
+      "constituents": ["2-4 LINE parallel to the wall inside its thickness", "optional jamb LINEs across the wall"],
+      "matching": {"rotation_invariant": true, "scale_invariant": false, "min_evidence": ["lines_inside_wall_band", "exterior_wall"]},
+      "relevant_neighbours": ["exterior wall continues on both sides", "a room on the inside, outside on the other side"],
+      "alternative_interpretations": ["sliding door / wardrobe front (interior wall)", "curtain wall", "balcony railing", "a cavity wall drawn with an inner leaf"],
+      "deterministic": {"min_lines_inside_band": 1, "width_m": [0.4, 6.0]},
+      "reference_example": "window"
+    },
+    {
+      "symbol_id": "curtain_wall",
+      "category": "window",
+      "guideline_term": "Curtain wall / glazed front",
+      "description": "A long run of thin parallel lines with regular cross-ticks (mullions) in place of an exterior wall.",
+      "geometric_features": {"parallel_lines": true, "regular_cross_ticks": true},
+      "typical_proportions": {"width_m": [2.0, 30.0]},
+      "matching": {"rotation_invariant": true, "scale_invariant": false},
+      "alternative_interpretations": ["railing", "series of windows"]
+    },
+    {
+      "symbol_id": "bay_or_corner_window",
+      "category": "window",
+      "description": "Window that follows a corner or projects from the facade; glazing lines turn with the wall.",
+      "geometric_features": {"parallel_lines_within_wall_thickness": true, "follows_corner": true},
+      "matching": {"rotation_invariant": true, "scale_invariant": false},
+      "alternative_interpretations": ["two separate windows", "balcony railing"]
+    }
+  ]
+}

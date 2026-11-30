@@ -1,0 +1,13 @@
+# version: 1.0.0
+TASK: candidate
+Geometric discrepancy check: {question}
+The framed area (dashed red box) is the place to judge; the rest of the crop is context.
+RED lines in the OVERLAY are original lines that the reconstruction does not explain.
+
+Decide: confirm / reject / uncertain, and what the framed linework actually is (element_type).
+
+Symbol reference:
+{catalog}
+
+METADATA:
+{metadata}

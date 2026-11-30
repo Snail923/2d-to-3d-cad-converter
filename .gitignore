@@ -7,3 +7,7 @@ __pycache__/
 build/
 dist/
 .DS_Store
+# Layer 3 local model settings (may hold an API key)
+layer3.local.yaml
+layer3.local.yml
+layer3.local.json

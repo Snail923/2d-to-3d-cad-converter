@@ -1,0 +1,5 @@
+# Layer 3 (local vision verification). Install on top of requirements.txt:
+#   pip install -r requirements.txt -r requirements-layer3.txt
+Pillow>=10.1
+PyYAML>=6.0
+jsonschema>=4.18

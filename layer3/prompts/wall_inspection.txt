@@ -1,0 +1,16 @@
+# version: 1.0.0
+TASK: wall
+Stage C: inspect wall W1, strip {tile} of {tiles} ({interval} m along the wall, wall length {length} m).
+The strip is rotated so that W1 runs horizontally through the middle of the images (left = position 0,
+right = position 1). Strips overlap, so an element cut at an edge is also in the next strip.
+
+Check along W1: continuity of both face lines, thickness (both faces present and parallel), junctions and corners,
+door openings, window openings, missing wall sections, false openings (a gap in the reconstruction where the
+original wall is continuous), openings the reconstruction has but the original does not, overlapping or duplicated
+walls. Give position_along for every finding. If the strip is correct, return one finding "confirmed_correct".
+
+Symbol reference:
+{catalog}
+
+METADATA:
+{metadata}

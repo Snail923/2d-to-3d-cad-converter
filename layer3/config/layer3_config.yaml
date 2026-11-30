@@ -1,0 +1,106 @@
+# Layer 3 — vision-based verification and correction. Default configuration.
+#
+# Override order (later wins):
+#   1. this file
+#   2. a local file (not in version control): ./layer3.local.yaml, or the path in LAYER3_CONFIG
+#   3. environment variables: LAYER3_PROVIDER, LAYER3_BASE_URL, LAYER3_MODEL, LAYER3_API_KEY,
+#      LAYER3_TIMEOUT_S, LAYER3_MODE
+#   4. explicit overrides passed in code / on the command line
+# Never put an API key in this file.
+
+model:
+  provider: lmstudio            # lmstudio | ollama | openai_compatible | mock | none
+  base_url: http://localhost:1234
+  model: ""                     # empty: pick the first loaded vision model reported by the server
+  api_key: null                 # most local servers need none; use LAYER3_API_KEY
+  timeout_s: 180
+  max_retries: 2                # extra attempts after an invalid / failed response
+  temperature: 0.1
+  max_output_tokens: 2048
+  context_window: null          # e.g. 8192 (sent as num_ctx to Ollama)
+  image_detail: high            # OpenAI-style "detail" hint, where supported
+  max_image_side_px: 1280       # every image is downscaled to at most this side before sending
+  structured_output: auto       # auto | json_schema | json_object | prompt_only
+  probe_vision: false           # send a tiny test image during check_capabilities()
+  max_concurrent_requests: 1    # local servers usually serve one request at a time
+  max_images_per_request: 3
+
+mode: suggest                   # suggest | auto | manual   (suggestion only is the default)
+
+stages:
+  overview: true
+  rooms: true
+  walls: true
+  doors: true
+  windows: true
+  consistency: true             # deterministic cross-room checks (no model call)
+
+limits:                          # per floor plan; regions are inspected in priority order
+  max_rooms: 40
+  max_wall_tiles: 120
+  max_door_candidates: 60
+  max_window_candidates: 60
+  inspect_all_walls: false       # true: every wall, not only suspicious / prioritised ones
+  min_priority: 0.0
+
+rendering:
+  overview_px: 2048             # long side of the full-floor rendering
+  crop_px: 1024                 # long side of a crop
+  crop_margin_m: 0.8
+  min_crop_m: 3.0
+  max_crop_m: 14.0
+  wall_tile_length_m: 4.0       # wall crops: tile length along the wall
+  wall_tile_overlap: 0.25       # fraction of overlap between consecutive tiles
+  wall_tile_width_m: 2.4        # crop extent across the wall
+  grid_cells: 8                 # overview grid (cells per side, labels A1..H8)
+  crop_grid_cells: 4            # crop grid (labels A1..D4)
+  draw_text: true
+  background: "#ffffff"
+  line_px: 1
+  colors:                        # RGB hex; original drawing is drawn dark on white for legibility
+    original: "#3c3c3c"
+    original_on_overlay: "#b4b4b4"
+    reconstructed: "#1e9e3a"
+    review: "#e0b400"
+    missing: "#e0201c"
+    uncertain: "#f0c800"
+    opening: "#1f5fd6"
+    conflict: "#d81bd8"
+    room: "#ff8c00"
+    grid: "#00a0c8"
+    highlight: "#e0201c"
+
+discrepancy:
+  unexplained_min_length_m: 0.4  # original linework shorter than this is never "missing"
+  explained_buffer_m: 0.08       # linework within this distance of a reconstructed body is explained
+  cluster_eps_m: 0.6             # DBSCAN-style clustering of unexplained linework
+  cluster_min_length_m: 1.2      # total unexplained length for a "possible missing wall" region
+  door_arc_radius_m: [0.55, 1.4]
+  door_arc_sweep_deg: [70, 110]
+  max_regions: 200
+  import_layer2_issues: true
+
+confidence:                       # provisional bands, NOT calibrated probabilities
+  bands:
+    strong: 0.90                  # eligible for automatic application (after validation)
+    probable: 0.70                # requires geometric validation
+    ambiguous: 0.40               # manual review; below this: do not apply
+  min_evidence_items: 2
+  min_geometric_support: 0.6      # deterministic CAD support required for auto application
+  weights:                        # combined score = weighted mean
+    model: 0.45
+    geometric_support: 0.35
+    evidence_quality: 0.20
+
+corrections:
+  trial_rerun: true               # apply on the pipeline, check, roll back on regression
+  max_new_errors: 0               # validation errors a correction may add
+  max_new_warnings: 2
+  history_file: null              # default: <out>/layer3/correction_history.jsonl
+
+cache:
+  enabled: true
+  dir: null                       # default: <out>/layer3/cache
+
+prompts:
+  version: "1.0.0"

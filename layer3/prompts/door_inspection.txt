@@ -1,0 +1,14 @@
+# version: 1.0.0
+TASK: door
+Stage D (doors): {question}
+The framed area (dashed red box) is the place to judge; the rest of the crop is context.
+Look for: door leaf lines, swing arcs, a gap in the wall, double-door and sliding-door patterns, and how the opening
+sits between the adjacent walls. A single arc alone is not proof (round furniture, shower trays, curved walls).
+
+Decide: confirm / reject / uncertain, and what the framed linework actually is (element_type).
+
+Symbol reference:
+{catalog}
+
+METADATA:
+{metadata}

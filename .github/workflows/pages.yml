@@ -25,7 +25,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - name: Install
-        run: pip install -r requirements.txt pytest
+        run: pip install -r requirements.txt -r requirements-layer3.txt pytest
       - name: Unit, integration and benchmark regression tests
         run: python -m pytest -q tests
       - name: Build static site (engine zip, wheels, samples, benchmark)

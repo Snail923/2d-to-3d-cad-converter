@@ -1,0 +1,68 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Layer 3 candidate verdict (model output)",
+ "type": "object",
+ "required": [
+  "analysis",
+  "decision",
+  "element_type",
+  "observed_evidence",
+  "confidence",
+  "requires_manual_review",
+  "explanation"
+ ],
+ "properties": {
+  "analysis": {
+   "type": "string",
+   "maxLength": 4000
+  },
+  "decision": {
+   "type": "string",
+   "enum": [
+    "confirm",
+    "reject",
+    "uncertain"
+   ],
+   "description": "confirm: the drawing shows what the question says; reject: it does not."
+  },
+  "element_type": {
+   "type": "string",
+   "enum": [
+    "wall",
+    "window",
+    "door",
+    "sliding_door",
+    "double_door",
+    "passage",
+    "curtain_wall",
+    "railing",
+    "stair",
+    "column",
+    "furniture",
+    "annotation",
+    "nothing",
+    "other"
+   ],
+   "description": "What the framed linework actually is."
+  },
+  "observed_evidence": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "maxItems": 8
+  },
+  "confidence": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 1
+  },
+  "requires_manual_review": {
+   "type": "boolean"
+  },
+  "explanation": {
+   "type": "string",
+   "maxLength": 1200
+  }
+ }
+}

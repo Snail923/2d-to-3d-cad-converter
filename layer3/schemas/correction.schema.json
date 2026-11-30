@@ -1,0 +1,117 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Layer 3 correction proposal",
+ "type": "object",
+ "required": [
+  "correction_id",
+  "operation",
+  "target_element_ids",
+  "parameters",
+  "geometry_status",
+  "source_finding_ids",
+  "evidence",
+  "confidence",
+  "status"
+ ],
+ "properties": {
+  "correction_id": {
+   "type": "string"
+  },
+  "operation": {
+   "type": "string",
+   "enum": [
+    "ADD_WALL",
+    "REMOVE_FALSE_WALL",
+    "MOVE_WALL",
+    "MERGE_WALL_SEGMENTS",
+    "SPLIT_WALL",
+    "RECONNECT_WALL",
+    "ADD_DOOR",
+    "ADD_WINDOW",
+    "REMOVE_FALSE_OPENING",
+    "MOVE_DOOR",
+    "MOVE_WINDOW",
+    "RESIZE_OPENING",
+    "RECLASSIFY_OPENING",
+    "SPLIT_ROOM",
+    "MERGE_ROOM",
+    "REPAIR_ROOM_BOUNDARY",
+    "RECLASSIFY_ROOM"
+   ]
+  },
+  "target_element_ids": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "parameters": {
+   "type": "object",
+   "description": "Model metres; dxf_world copies are added for the report."
+  },
+  "parameters_dxf": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "geometry_status": {
+   "type": "string",
+   "enum": [
+    "exact_cad",
+    "element",
+    "needs_refinement",
+    "none"
+   ]
+  },
+  "source_finding_ids": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "evidence": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "confidence": {
+   "type": "object"
+  },
+  "decision_band": {
+   "type": "string"
+  },
+  "validation": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "layer2_corrections": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "The change in Layer 2's corrections format."
+  },
+  "status": {
+   "type": "string",
+   "enum": [
+    "proposed",
+    "validated",
+    "rejected",
+    "applied",
+    "rolled_back",
+    "approved",
+    "declined"
+   ]
+  },
+  "status_reason": {
+   "type": [
+    "string",
+    "null"
+   ]
+  }
+ }
+}

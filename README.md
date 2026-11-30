@@ -94,6 +94,26 @@ Setup: in LM Studio load a vision model, open the *Developer* tab, start the ser
 **Find models**, then **Check selected room** (select a room's floor) or **Check all rooms**. The guideline can be
 edited in the panel (kept in the browser) or in `web/validation_guideline.md`.
 
+### Layer 3: verification by a local vision model (command line)
+
+`layer3/` checks the result of either approach against the original drawing and proposes corrections:
+deterministic discrepancy checks first (unexplained wall pairs, door arcs and glazing no element explains,
+rejected walls whose faces are drawn, Layer 2's own validation issues), then a hierarchical inspection by a
+local vision model (LM Studio, Ollama or any OpenAI-compatible server): whole floor → rooms → oriented wall
+strips → door / window candidates. The model only judges what is drawn; correction geometry comes from the CAD
+lines, every correction is validated (statically and by a trial re-run) and applied through Layer 2's own
+corrections, so it can be rolled back. Suggestion-only by default.
+
+```bash
+pip install -r requirements-layer3.txt
+python -m layer3 check-model --probe                 # LM Studio on localhost:1234 by default
+python -m layer3 run plan.dxf -o out/                # -> out/plan.layer3/report.html
+python -m layer3 run plan.dxf -o out/ --method sympoint --mode auto
+```
+
+The resulting `*.corrected.corrections.json` can be loaded in the web app (*2D review* → **Upload corrections**).
+Setup, architecture, benchmark and limitations: [docs/LAYER3.md](docs/LAYER3.md).
+
 ### Enable the GitHub Pages site (one-time)
 
 The workflow `.github/workflows/pages.yml` runs the tests, builds the site and deploys it on every push.
@@ -159,6 +179,7 @@ on all of them. Full table: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): stages, algorithms, configuration, how to add a detector
 * [docs/DATA_MODEL.md](docs/DATA_MODEL.md): the Phase 1 → Phase 2 contract (`archmodel` JSON / SQLite)
 * [docs/LIMITATIONS.md](docs/LIMITATIONS.md): known limitations
+* [docs/LAYER3.md](docs/LAYER3.md): Layer 3, verification and correction by a local vision model
 * [docs/BENCHMARK.md](docs/BENCHMARK.md): benchmark results and metric definitions
 
 ## Repository layout

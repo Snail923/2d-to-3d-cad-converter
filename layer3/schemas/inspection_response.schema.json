@@ -1,0 +1,199 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Layer 3 inspection answer (model output)",
+ "type": "object",
+ "required": [
+  "status",
+  "analysis",
+  "findings"
+ ],
+ "properties": {
+  "status": {
+   "type": "string",
+   "enum": [
+    "completed",
+    "uncertain",
+    "cannot_inspect"
+   ]
+  },
+  "analysis": {
+   "type": "string",
+   "maxLength": 6000,
+   "description": "Written FIRST: what the original drawing shows, what the reconstruction has, element by element."
+  },
+  "findings": {
+   "type": "array",
+   "maxItems": 30,
+   "items": {
+    "type": "object",
+    "required": [
+     "issue_type",
+     "category",
+     "target_tags",
+     "location_cells",
+     "observed_evidence",
+     "interpretation",
+     "verdict",
+     "confidence",
+     "proposed_operation",
+     "requires_manual_review"
+    ],
+    "properties": {
+     "issue_type": {
+      "type": "string",
+      "enum": [
+       "missing_wall",
+       "false_wall",
+       "misplaced_wall",
+       "duplicate_wall",
+       "wall_gap",
+       "wrong_connection",
+       "wrong_thickness",
+       "missing_door",
+       "missing_window",
+       "false_opening",
+       "wrong_opening_type",
+       "misplaced_opening",
+       "wrong_opening_size",
+       "room_boundary_error",
+       "wrong_room_type",
+       "missing_room",
+       "confirmed_correct",
+       "other"
+      ]
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "wall",
+       "door",
+       "window",
+       "opening",
+       "room",
+       "column",
+       "stair",
+       "railing",
+       "furniture",
+       "other"
+      ]
+     },
+     "target_tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 6,
+      "description": "Tags printed in the images (W1, D2, N1, R1...). Never invent a tag."
+     },
+     "location_cells": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 6,
+      "description": "Grid cells (A1, B3...) where the evidence is. Empty if the image has no grid."
+     },
+     "position_along": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Wall strips only: 0 = left edge, 1 = right edge of the image."
+     },
+     "observed_evidence": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "description": "What is literally drawn (lines, arcs, gaps), not the conclusion."
+     },
+     "interpretation": {
+      "type": "string",
+      "maxLength": 1200
+     },
+     "verdict": {
+      "type": "string",
+      "enum": [
+       "error",
+       "possible_error",
+       "intentional",
+       "uncertain"
+      ]
+     },
+     "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "proposed_operation": {
+      "type": "string",
+      "enum": [
+       "ADD_WALL",
+       "REMOVE_FALSE_WALL",
+       "MOVE_WALL",
+       "MERGE_WALL_SEGMENTS",
+       "SPLIT_WALL",
+       "RECONNECT_WALL",
+       "ADD_DOOR",
+       "ADD_WINDOW",
+       "REMOVE_FALSE_OPENING",
+       "MOVE_DOOR",
+       "MOVE_WINDOW",
+       "RESIZE_OPENING",
+       "RECLASSIFY_OPENING",
+       "SPLIT_ROOM",
+       "MERGE_ROOM",
+       "REPAIR_ROOM_BOUNDARY",
+       "RECLASSIFY_ROOM",
+       "CONFIRM",
+       "NONE"
+      ]
+     },
+     "operation_value": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "New type for RECLASSIFY_* (door, window, opening, sliding_or_closet, kitchen, ...)."
+     },
+     "requires_manual_review": {
+      "type": "boolean"
+     }
+    }
+   }
+  },
+  "regions": {
+   "type": "array",
+   "maxItems": 20,
+   "items": {
+    "type": "object",
+    "required": [
+     "cells",
+     "reason",
+     "priority"
+    ],
+    "properties": {
+     "cells": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 6
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 400
+     },
+     "priority": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,225 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Layer 3 finding (internal record)",
+ "type": "object",
+ "required": [
+  "finding_id",
+  "inspection_id",
+  "inspection_type",
+  "category",
+  "issue_type",
+  "description",
+  "origin",
+  "original_cad_evidence",
+  "reconstructed_evidence",
+  "source_entities",
+  "reconstructed_element_ids",
+  "location",
+  "confidence",
+  "verdict",
+  "proposed_correction",
+  "explanation",
+  "requires_manual_review"
+ ],
+ "properties": {
+  "finding_id": {
+   "type": "string"
+  },
+  "inspection_id": {
+   "type": "string"
+  },
+  "inspection_type": {
+   "type": "string",
+   "enum": [
+    "deterministic",
+    "overview",
+    "room",
+    "wall",
+    "door",
+    "window",
+    "consistency",
+    "candidate"
+   ]
+  },
+  "category": {
+   "type": "string",
+   "enum": [
+    "wall",
+    "door",
+    "window",
+    "opening",
+    "room",
+    "column",
+    "stair",
+    "railing",
+    "furniture",
+    "other",
+    "consistency"
+   ]
+  },
+  "issue_type": {
+   "type": "string"
+  },
+  "description": {
+   "type": "string"
+  },
+  "origin": {
+   "type": "string",
+   "enum": [
+    "deterministic",
+    "vision",
+    "vision+deterministic"
+   ]
+  },
+  "original_cad_evidence": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "reconstructed_evidence": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "model_evidence": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "source_entities": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "handle"
+    ],
+    "properties": {
+     "raw_id": {
+      "type": "string"
+     },
+     "handle": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": {
+      "type": "string"
+     },
+     "layer": {
+      "type": "string"
+     },
+     "block": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "reconstructed_element_ids": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "location": {
+   "type": "object",
+   "required": [
+    "coordinate_system",
+    "precision"
+   ],
+   "properties": {
+    "coordinate_system": {
+     "const": "dxf_world"
+    },
+    "x": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "y": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "bbox": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4
+    },
+    "precision": {
+     "type": "string",
+     "enum": [
+      "exact_cad",
+      "element",
+      "grid_cell",
+      "image_region",
+      "unknown"
+     ]
+    },
+    "model_xy": {
+     "type": [
+      "array",
+      "null"
+     ]
+    }
+   }
+  },
+  "confidence": {
+   "type": [
+    "number",
+    "null"
+   ],
+   "minimum": 0,
+   "maximum": 1,
+   "description": "Model estimate, not calibrated."
+  },
+  "combined_confidence": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "verdict": {
+   "type": "string",
+   "enum": [
+    "error",
+    "possible_error",
+    "intentional",
+    "uncertain",
+    "not_reviewed"
+   ]
+  },
+  "proposed_correction": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "explanation": {
+   "type": "string"
+  },
+  "requires_manual_review": {
+   "type": "boolean"
+  },
+  "images": {
+   "type": "object"
+  },
+  "region_ids": {
+   "type": "array"
+  }
+ }
+}

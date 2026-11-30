@@ -1,0 +1,9 @@
+# version: 1.0.0
+TASK: correction
+Correction proposal for a finding that was confirmed: {question}
+Choose the single operation that fixes it from: {operations}. Use only tags you were given and grid cells.
+Give "NONE" when the reconstruction should stay as it is. The geometry (exact coordinates) is computed by the
+system from the CAD lines, not by you.
+
+METADATA:
+{metadata}

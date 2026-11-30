@@ -1,0 +1,63 @@
+{
+  "_doc": "Door symbols. 'guideline_term' pulls the description from web/validation_guideline.md (shared with the browser room check); 'description' is the fallback. 'deterministic' parameters are used by Layer 3's geometric candidate search.",
+  "symbols": [
+    {
+      "symbol_id": "single_swing_door",
+      "category": "door",
+      "guideline_term": "Door (hinged)",
+      "description": "Single-leaf hinged door: a gap in a wall with a leaf line standing at an angle from one jamb and a quarter-circle swing arc back to the other jamb.",
+      "geometric_features": {"has_leaf": true, "has_swing_arc": true, "associated_with_wall_opening": true, "leaf_count": 1},
+      "typical_proportions": {"width_m": [0.6, 1.2], "arc_sweep_deg": [70, 110]},
+      "constituents": ["LINE (leaf, length = opening width)", "ARC (radius = width, centre = hinge on a jamb)"],
+      "matching": {"rotation_invariant": true, "scale_invariant": false, "mirror_invariant": true, "min_evidence": ["swing_arc", "wall_gap_or_host_wall"]},
+      "relevant_neighbours": ["host wall on both sides of the gap", "rooms on both sides"],
+      "alternative_interpretations": ["decorative_arc", "furniture_arc (round table, shower tray corner)", "curved wall"],
+      "deterministic": {"arc_radius_m": [0.55, 1.4], "arc_sweep_deg": [70, 110]},
+      "reference_example": "door"
+    },
+    {
+      "symbol_id": "double_swing_door",
+      "category": "door",
+      "guideline_term": "Double door",
+      "description": "Two leaves and two swing arcs meeting in the middle of a wider gap.",
+      "geometric_features": {"has_leaf": true, "has_swing_arc": true, "associated_with_wall_opening": true, "leaf_count": 2},
+      "typical_proportions": {"width_m": [1.2, 2.4]},
+      "constituents": ["2 x LINE (leaves)", "2 x ARC meeting at the centre of the gap"],
+      "matching": {"rotation_invariant": true, "scale_invariant": false, "mirror_invariant": true, "min_evidence": ["two_arcs", "wall_gap_or_host_wall"]},
+      "relevant_neighbours": ["host wall"],
+      "alternative_interpretations": ["two single doors side by side", "furniture"]
+    },
+    {
+      "symbol_id": "sliding_door",
+      "category": "door",
+      "guideline_term": "Sliding / pocket door",
+      "description": "A gap with one or two straight lines parallel to the wall, slightly offset and overlapping; no arc. Wardrobe fronts use the same symbol.",
+      "geometric_features": {"has_leaf": true, "has_swing_arc": false, "associated_with_wall_opening": true, "parallel_offset_lines": true},
+      "typical_proportions": {"width_m": [0.7, 3.0]},
+      "constituents": ["1-2 LINE parallel to the wall, inside or beside the wall band"],
+      "matching": {"rotation_invariant": true, "scale_invariant": false, "min_evidence": ["wall_gap", "parallel_lines_in_gap"]},
+      "relevant_neighbours": ["interior wall (a window would be in an exterior wall)"],
+      "alternative_interpretations": ["window (if in an exterior wall)", "wardrobe front (closet)", "shelf"]
+    },
+    {
+      "symbol_id": "folding_or_garage_door",
+      "category": "door",
+      "guideline_term": "Folding / garage door",
+      "description": "A wide gap in an exterior wall drawn with a dashed line, a thin line across the gap or a zig-zag.",
+      "geometric_features": {"has_swing_arc": false, "associated_with_wall_opening": true},
+      "typical_proportions": {"width_m": [2.4, 5.0]},
+      "matching": {"rotation_invariant": true, "scale_invariant": false},
+      "alternative_interpretations": ["open passage", "missing wall"]
+    },
+    {
+      "symbol_id": "open_passage",
+      "category": "opening",
+      "guideline_term": "Open passage",
+      "description": "A gap in a wall with no leaf, no arc and no glass lines: the wall faces simply end, often with short jamb lines.",
+      "geometric_features": {"has_leaf": false, "has_swing_arc": false, "associated_with_wall_opening": true},
+      "typical_proportions": {"width_m": [0.6, 3.0]},
+      "matching": {"rotation_invariant": true, "scale_invariant": false},
+      "alternative_interpretations": ["door whose symbol is on another layer or missing", "gap left by a drawing error"]
+    }
+  ]
+}

@@ -1,0 +1,248 @@
+{
+ "finding": {
+  "finding_id": "finding_0003",
+  "inspection_id": "window_region_0029",
+  "inspection_type": "window",
+  "category": "window",
+  "issue_type": "missing_window",
+  "description": "Lines run inside the band of exterior_wall wall_0167 over 1.50 m with no window or opening there (glazing, or a sliding door / closet front in an interior wall).",
+  "origin": "vision+deterministic",
+  "original_cad_evidence": [
+   "2 line(s) parallel to the wall strictly inside its 0.30 m band",
+   "wall classification: exterior_wall",
+   "10 original entities in the area; types {'LWPOLYLINE': 6, 'LINE': 4}; layers {'MURS': 6, 'FENETRES': 4}"
+  ],
+  "reconstructed_evidence": [
+   "id=wall_0167, category=wall, status=ACCEPTED, confidence=1.0, kind=straight, thickness=0.3, classification=exterior_wall, length=9.3"
+  ],
+  "model_evidence": [
+   "both wall face lines stop at the frame",
+   "two thin parallel lines inside the wall thickness"
+  ],
+  "source_entities": [
+   {
+    "raw_id": "e_000046",
+    "handle": "C1",
+    "type": "LINE",
+    "layer": "FENETRES",
+    "block": null
+   },
+   {
+    "raw_id": "e_000047",
+    "handle": "C2",
+    "type": "LINE",
+    "layer": "FENETRES",
+    "block": null
+   }
+  ],
+  "reconstructed_element_ids": [
+   "wall_0167"
+  ],
+  "location": {
+   "coordinate_system": "dxf_world",
+   "x": 100000.0,
+   "y": 200625.0,
+   "bbox": [
+    99900.0,
+    200450.0,
+    100100.0,
+    200800.0
+   ],
+   "precision": "exact_cad",
+   "model_xy": [
+    0.15,
+    6.4
+   ]
+  },
+  "confidence": 0.96,
+  "combined_confidence": 0.912,
+  "verdict": "error",
+  "proposed_correction": {
+   "operation": "ADD_WINDOW",
+   "value": "window",
+   "correction_id": "correction_0001",
+   "geometry_status": "exact_cad"
+  },
+  "explanation": "Q: Is there a WINDOW in wall W1 at the framed place, missing from the reconstruction? -> confirm (window): glazing lines inside an exterior wall",
+  "requires_manual_review": false,
+  "images": {
+   "original": "layer3_example/window_region_0029.original.png",
+   "reconstructed": "layer3_example/window_region_0029.reconstructed.png",
+   "overlay": "layer3_example/window_region_0029.overlay.png"
+  },
+  "region_ids": [
+   "region_0029"
+  ],
+  "element_type": "window",
+  "decision": "confirm"
+ },
+ "correction": {
+  "correction_id": "correction_0001",
+  "operation": "ADD_WINDOW",
+  "target_element_ids": [
+   "wall_0167"
+  ],
+  "parameters": {
+   "start": [
+    0.15,
+    5.65
+   ],
+   "end": [
+    0.15,
+    7.15
+   ],
+   "host_wall": "wall_0167",
+   "type": "window",
+   "width": 1.5
+  },
+  "parameters_dxf": {
+   "start": [
+    100000.0,
+    200550.0
+   ],
+   "end": [
+    100000.0,
+    200700.0
+   ]
+  },
+  "geometry_status": "exact_cad",
+  "source_finding_ids": [
+   "finding_0003"
+  ],
+  "evidence": [
+   "both wall face lines stop at the frame",
+   "two thin parallel lines inside the wall thickness",
+   "2 line(s) parallel to the wall strictly inside its 0.30 m band",
+   "wall classification: exterior_wall",
+   "10 original entities in the area; types {'LWPOLYLINE': 6, 'LINE': 4}; layers {'MURS': 6, 'FENETRES': 4}"
+  ],
+  "confidence": {
+   "model": 0.96,
+   "geometric_support": 0.8,
+   "evidence_quality": 1.0,
+   "combined": 0.912,
+   "band": "strong",
+   "basis": "model + geometry"
+  },
+  "decision_band": "strong",
+  "action": "auto_eligible",
+  "validation": {
+   "static": {
+    "passed": true,
+    "checks": [
+     {
+      "name": "coordinates_finite",
+      "passed": true,
+      "detail": ""
+     },
+     {
+      "name": "coordinates_in_drawing",
+      "passed": true,
+      "detail": ""
+     },
+     {
+      "name": "target_category",
+      "passed": true,
+      "detail": "wall_0167 is wall"
+     },
+     {
+      "name": "target_unchanged",
+      "passed": true,
+      "detail": "wall_0167 moved 0.00 m since the finding"
+     },
+     {
+      "name": "host_wall",
+      "passed": true,
+      "detail": "wall_0167"
+     },
+     {
+      "name": "width_plausible",
+      "passed": true,
+      "detail": "1.50 m"
+     },
+     {
+      "name": "on_host_axis",
+      "passed": true,
+      "detail": "0.000 m from the axis"
+     },
+     {
+      "name": "along_host",
+      "passed": true,
+      "detail": "cos 1.000"
+     },
+     {
+      "name": "no_overlapping_opening",
+      "passed": true,
+      "detail": ""
+     }
+    ]
+   },
+   "trial": {
+    "passed": true,
+    "checks": [
+     {
+      "name": "layer2_applied_it",
+      "passed": true,
+      "detail": ""
+     },
+     {
+      "name": "opening_hosted",
+      "passed": true,
+      "detail": "hosted manual openings 0 -> 1"
+     },
+     {
+      "name": "no_new_errors",
+      "passed": true,
+      "detail": "errors 0 -> 0"
+     },
+     {
+      "name": "few_new_warnings",
+      "passed": true,
+      "detail": "warnings 22 -> 22"
+     },
+     {
+      "name": "rooms_kept",
+      "passed": true,
+      "detail": "live rooms 14 -> 14"
+     }
+    ]
+   }
+  },
+  "layer2_corrections": {
+   "added_openings": [
+    {
+     "type": "window",
+     "start": [
+      0.15,
+      5.65
+     ],
+     "end": [
+      0.15,
+      7.15
+     ],
+     "wall": "wall_0167"
+    }
+   ]
+  },
+  "status": "applied",
+  "status_reason": null,
+  "original_elements": {
+   "wall_0167": {
+    "category": "wall",
+    "status": "ACCEPTED",
+    "bbox": [
+     0.0,
+     0.0,
+     0.3,
+     9.3
+    ],
+    "id": "wall_0167",
+    "confidence": 1.0,
+    "kind": "straight",
+    "thickness": 0.3,
+    "classification": "exterior_wall",
+    "length": 9.3
+   }
+  }
+ }
+}

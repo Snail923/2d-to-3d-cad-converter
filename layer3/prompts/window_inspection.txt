@@ -1,0 +1,15 @@
+# version: 1.0.0
+TASK: window
+Stage D (windows): {question}
+The framed area (dashed red box) is the place to judge; the rest of the crop is context.
+Look for: thin parallel lines inside or across the wall thickness, frame-like patterns, jamb lines, a gap in the wall
+face lines, repeated window symbols along the facade, and whether the wall is an exterior wall. Parallel lines in an
+interior wall are more often a sliding door or a wardrobe front; parallel lines away from walls are furniture.
+
+Decide: confirm / reject / uncertain, and what the framed linework actually is (element_type).
+
+Symbol reference:
+{catalog}
+
+METADATA:
+{metadata}
