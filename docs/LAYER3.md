@@ -53,8 +53,9 @@ layer3/core/layer2_adapter.PlanView  (read-only: elements, status, evidence, sou
 |---|---|---|---|
 | geometry (no model) | – | – | regions: Layer 2 validation issues + `unexplained_wall_linework`, `rejected_wall_with_support`, `unexplained_door_arc`, `door_arc_on_non_door`, `glazing_in_wall`, `glazing_in_opening`, `unsupported_wall_interval`, `window_on_interior_wall`, `door_not_connecting` |
 | A overview | whole floor, 8×8 labelled grid, legend | which AREAS need a closer look | regions (grid cells) that raise the priority of rooms / walls there |
-| B rooms | one room + margin, 4×4 grid, tags | boundaries, gaps, duplicates, doors, windows, outline, neighbours, misclassified objects | findings |
-| C walls | oriented strips along each wall (wall horizontal), 4 m tiles overlapping 25 %, full length | continuity, thickness, junctions, openings, false / missing openings, duplicates | findings with a position along the strip |
+| **B chunks** (default) | square chunks of fixed size (5 m core + 0.8 m faded context), 3×3 grid, tags only inside the core, numbered question boxes | every geometric question of the chunk (Q1..Qn) + up to 5 other problems inside the core | verdicts on the regions + findings |
+| B′ rooms (off by default) | one room + margin, 4×4 grid, tags | boundaries, gaps, duplicates, doors, windows, outline, neighbours, misclassified objects | findings |
+| C walls (off by default) | oriented strips along each wall (wall horizontal), 4 m tiles overlapping 25 %, full length | continuity, thickness, junctions, openings, false / missing openings, duplicates | findings with a position along the strip |
 | D doors / windows | square crop around each candidate, framed | closed question: confirm / reject / uncertain + what the linework actually is | verdict on a candidate |
 | candidates | same, for wall / room regions | closed question | verdict |
 
@@ -71,6 +72,42 @@ block) and the relevant symbol catalog section.
 **What the model may answer.** Only tags shown in the images and grid cells (or a 0–1 position along a wall
 strip). Unknown tags / cells are refused and the model is asked again with the error. It cannot give
 coordinates, handles or ids.
+
+### Chunk inspection and speed
+
+Room crops had two problems: a crop always shows parts of the neighbouring rooms, which the model then reported
+as if they belonged to the room, and a large room shrinks small symbols. A room request was also large (about
+15 000 characters of text and three images of about 1 340 vision tokens each, plus a long written analysis), so a
+local model needed 200-400 s per room.
+
+Chunks fix both:
+
+* **Fixed scale, no neighbours.** Every chunk covers `chunks.size_m` of the drawing at `chunks.px` pixels, so a door
+  looks the same everywhere. Only the core counts: the `overlap_m` border is faded, only elements inside the core get
+  tags, and a finding is placed on the part of its element inside the core. A geometric question belongs to the
+  chunk whose core holds its centre (asked exactly once); the same problem seen by two chunks is one finding.
+* **One small request per chunk.** All questions of the chunk are answered together (numbered red boxes Q1..Qn;
+  several checks about one opening become one typed question). Two images (original + overlay) at 672 px ≈ 576
+  vision tokens each, about 2 300 characters of text (one line per element), the symbol catalog in the system prompt
+  (identical for every request, so the server can keep it in its prompt cache), and a 700-token answer cap.
+* **Nothing to check, nothing sent.** Chunks without a geometric check and without an uncertain element are
+  skipped (`chunks.skip_clean`). On the real apartment plan: 24 requests for the whole floor.
+* **Visible cost.** Every request is logged with its seconds and token counts, including the characters of hidden
+  "thinking" when the server reports them; the web panel draws the chunks on the drawing as they are checked.
+
+Settings (`chunks.*`, also in the web panel under *what to check*): `size_m` (smaller = more detail, more requests),
+`overlap_m`, `px`, `images` (add `reconstructed` for a third image), `skip_clean`, `max_chunks`, `max_questions`
+(the rest are asked one by one by the separate stages), `max_findings`, `max_output_tokens`.
+
+If requests are still slow, the log tells why:
+
+* many **output tokens** or **thinking characters**: a reasoning model is thinking before it answers. Tick
+  *short answers: no hidden thinking* (`model.no_think`: appends `/no_think`, honoured by Qwen3-style models) or
+  use a non-reasoning vision model (e.g. Qwen2.5-VL 7B Instruct).
+* many **prompt tokens**: lower `chunks.px` (e.g. 560) or keep two images.
+* seconds high with few tokens: the model is not fully on the GPU, or is reloaded per request. In LM Studio raise
+  *GPU offload* to the maximum, keep the model loaded (no auto-unload / JIT), and give it a context length of at least
+  8 192 tokens so the system prompt stays cached.
 
 ## 3. Coordinates
 
@@ -455,7 +492,9 @@ configured model with `LAYER3_INTEGRATION=1`.
 
 * **Not measured with a real vision model.** The oracle numbers are an upper bound of the plumbing; a real
   local model will be wrong sometimes, and validation can only catch errors that break geometry or topology.
-* The free-form stages (overview, rooms, wall strips) can only produce exact corrections when a deterministic
+* Chunk answers are judged per chunk: a problem that only shows across a chunk border (a wall continuing into the
+  next chunk) is seen as two partial views; the overlap border helps, and findings are merged per element.
+* The free-form stages (overview, chunks, rooms, wall strips) can only produce exact corrections when a deterministic
   CAD candidate exists near what the model reports, or when the fix names existing elements; otherwise they
   produce manual-review items.
 * Missing-wall detection needs both faces drawn (parallel pair) or a rejected Layer 2 candidate; single-line

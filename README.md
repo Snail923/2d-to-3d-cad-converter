@@ -100,7 +100,8 @@ edited in the panel (kept in the browser) or in `web/validation_guideline.md`.
 deterministic discrepancy checks first (unexplained wall pairs, door arcs and glazing no element explains,
 rejected walls whose faces are drawn, Layer 2's own validation issues), then a hierarchical inspection by a
 local vision model (LM Studio, Ollama or any OpenAI-compatible server): whole floor → rooms → oriented wall
-strips → door / window candidates. The model only judges what is drawn; correction geometry comes from the CAD
+strips → door / window candidates. The main stage cuts the floor into square chunks (fixed scale, one small request
+per chunk answering all of its questions) to keep neighbouring rooms out of a check and local models fast. The model only judges what is drawn; correction geometry comes from the CAD
 lines, every correction is validated (statically and by a trial re-run) and applied through Layer 2's own
 corrections, so it can be rolled back. Suggestion-only by default.
 
