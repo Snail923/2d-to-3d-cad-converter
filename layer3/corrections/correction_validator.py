@@ -193,8 +193,14 @@ class CorrectionValidator:
         cc = self.cfg["corrections"]
         checks.append(_check("no_new_errors", errs - before["errors"] <= cc["max_new_errors"],
                              f"errors {before['errors']} -> {errs}"))
+        after_codes: dict[str, int] = {}
+        for i in m["validation"]["issues"]:
+            if i["severity"] in ("warning", "error"):
+                after_codes[i["code"]] = after_codes.get(i["code"], 0) + 1
+        new = {k: v - before.get("codes", {}).get(k, 0) for k, v in after_codes.items() if v > before.get("codes", {}).get(k, 0)}
+        what = ", ".join(f"+{n} {k.replace('_', ' ')}" for k, n in sorted(new.items(), key=lambda kv: -kv[1]))
         checks.append(_check("few_new_warnings", warns - before["warnings"] <= cc["max_new_warnings"],
-                             f"warnings {before['warnings']} -> {warns}"))
+                             f"warnings {before['warnings']} -> {warns}" + (f": {what}" if what else "")))
         rooms = sum(1 for r in m["rooms"] if r["status"] != "REJECTED")
         may_lose = op in ("REMOVE_FALSE_WALL", "MERGE_ROOM", "SPLIT_WALL", "REPAIR_ROOM_BOUNDARY")
         lost = before["rooms"] - rooms
@@ -206,7 +212,11 @@ class CorrectionValidator:
         m = state.model
         sev = m["validation"]["summary"].get("by_severity", {})
         skipped = ((state.logs.get("reconstruct") or {}).get("manual_edits") or {}).get("skipped") or []
-        return {"skipped": len(skipped), "errors": sev.get("error", 0), "warnings": sev.get("warning", 0),
+        codes: dict[str, int] = {}
+        for i in m["validation"]["issues"]:
+            if i["severity"] in ("warning", "error"):
+                codes[i["code"]] = codes.get(i["code"], 0) + 1
+        return {"skipped": len(skipped), "errors": sev.get("error", 0), "warnings": sev.get("warning", 0), "codes": codes,
                 "rooms": sum(1 for r in m["rooms"] if r["status"] != "REJECTED"),
                 "manual_walls": sum(1 for e in view.elements.values() if e.id.startswith("manual_wall") and e.live),
                 "manual_openings": sum(1 for e in view.elements.values() if e.id.startswith("manual_")

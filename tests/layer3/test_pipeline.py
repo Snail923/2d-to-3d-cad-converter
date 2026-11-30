@@ -201,9 +201,9 @@ def test_failures_are_isolated_and_reported(tmp_path):
     by = rep["inspection_summary"]
     assert by["chunk"]["failed"] == by["chunk"]["requests"] > 0
     assert all(c["state"] == "failed" for c in rep["chunks"] if c["state"] not in ("clean", "empty"))
-    # the questions of the failed chunks were asked again one by one by the separate stages
-    assert by["window"]["invalid"] == by["window"]["requests"] > 0
-    assert by.get("door", {}).get("completed", 0) + by.get("candidate", {}).get("completed", 0) > 0
+    # the questions of failed chunks are NOT re-asked one by one (that would multiply the time of a failing model)
+    assert set(by) == {"chunk"}
+    assert rep["summary"]["findings"] > 0 and os.path.exists(rep["outputs"]["report_html"])   # deterministic part kept
     assert os.path.exists(rep["outputs"]["report_html"])
 
 

@@ -181,6 +181,10 @@ def run(ctx: InspectorContext):
             ch["state"] = "done" if rec.status == "completed" else rec.status
             ch["seconds"] = rec.seconds
         if rec.status != "completed":
+            # its questions wait for the next run: asking them one by one would multiply the time with a model
+            # that is already failing (the log line of this chunk says why)
+            for group, _q in t.context["questions"].values():
+                ctx.deferred.update(r.id for r in group)
             return
         a = rec.answer
         cs, core = t.context["cropset"], t.context["core"]
