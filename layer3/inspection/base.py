@@ -81,6 +81,9 @@ class InspectorContext:
     confirmations: dict = field(default_factory=dict)     # inspection type -> number of "confirmed_correct"
     progress: object = None
     overview: object = None                               # rendered overview CropSet (reused by stage A)
+    asked: set = field(default_factory=set)               # region ids already asked to the model (in a chunk)
+    chunks: list = field(default_factory=list)            # live chunk states (web panel)
+    dropped_outside_core: int = 0                         # chunk findings located in a neighbour's core (ignored)
 
     def say(self, msg: str) -> None:
         if self.progress:
@@ -99,22 +102,40 @@ def image_digest(images) -> str:
     return h.hexdigest()
 
 
+IMAGE_NAMES = {"original": "ORIGINAL", "reconstructed": "RECONSTRUCTED", "overlay": "OVERLAY"}
+
+
+def system_text(ctx: InspectorContext, with_catalog: bool = False) -> str:
+    """The shared system prompt. With the catalog it is the same for every request of a stage, so a local server
+    can keep it in its prompt cache instead of reading it again each time."""
+    sysp = P.load("system")
+    t = sysp.render()
+    if with_catalog:
+        t += ("\n\nHow elements are drawn (symbol reference):\n"
+              + ctx.catalog.prompt_text("wall", "door", "window", "opening", "stair", "furniture", "railing", max_chars=5000))
+    return t
+
+
 def make_task(ctx: InspectorContext, inspection_id: str, itype: str, prompt_name: str, values: dict, cropset,
-              schema_name: str = "inspection_response", extra_images=()) -> InspectionTask:
+              schema_name: str = "inspection_response", extra_images=(),
+              image_keys=("original", "reconstructed", "overlay"), questions=None, describe_images: bool = True,
+              system_catalog: bool = False, max_tokens: int | None = None) -> InspectionTask:
     sysp = P.load("system")
     pr = P.load(prompt_name)
-    images = [cropset.images["original"], cropset.images["reconstructed"], cropset.images["overlay"]]
+    images = [cropset.images[k] for k in image_keys]
     text = pr.render(**values)
-    text += ("\n\nImages: 1 = ORIGINAL, 2 = RECONSTRUCTED, 3 = OVERLAY"
-             + "".join(f", {4 + k} = REFERENCE '{name}' (how this symbol is drawn, not part of the plan)"
-                       for k, (name, _) in enumerate(extra_images)) + ".")
+    if describe_images:
+        text += ("\n\nImages: " + ", ".join(f"{k + 1} = {IMAGE_NAMES[n]}" for k, n in enumerate(image_keys))
+                 + "".join(f", {len(image_keys) + 1 + k} = REFERENCE '{name}' (how this symbol is drawn, not part of the plan)"
+                           for k, (name, _) in enumerate(extra_images)) + ".")
     images += [im for _, im in extra_images]
     schema = load_schema(schema_name)
-    kind = "inspection" if schema_name == "inspection_response" else "candidate"
-    return InspectionTask(inspection_id, itype, prompt_name, f"{sysp.version}/{pr.version}", text, sysp.render(),
-                          images, cropset.digest + image_digest(images[3:]), schema, schema_name,
-                          extra_check=lambda ans: answer_problems(ans, cropset.tags, cropset.frame, kind),
-                          context={"cropset": cropset, "crop_ids": [cropset.spec.id]})
+    kind = {"inspection_response": "inspection", "chunk_response": "chunk"}.get(schema_name, "candidate")
+    return InspectionTask(inspection_id, itype, prompt_name, f"{sysp.version}/{pr.version}", text,
+                          system_text(ctx, system_catalog), images,
+                          cropset.digest + "|".join(image_keys) + image_digest(images[len(image_keys):]), schema, schema_name,
+                          extra_check=lambda ans: answer_problems(ans, cropset.tags, cropset.frame, kind, questions),
+                          context={"cropset": cropset, "crop_ids": [cropset.spec.id]}, max_tokens=max_tokens)
 
 
 def element_meta(ctx: InspectorContext, cropset, focus_ids=()) -> list[dict]:
@@ -176,23 +197,29 @@ def candidate_task(ctx: InspectorContext, r, itype: str, prompt_name: str) -> In
 def apply_candidate_answer(ctx: InspectorContext, t: InspectionTask, rec) -> None:
     """Update the region's deterministic finding with the model's verdict."""
     r = t.context["region"]
+    if rec.status != "completed":
+        f = ctx.region_findings.get(r.id)
+        if f is not None:
+            f.images = dict(t.context["cropset"].paths)
+            f.explanation += f"; model check {rec.status}: {'; '.join(rec.errors[:2])}"
+        return
+    apply_verdict(ctx, r, t.context["question"], t.context["cropset"], rec.answer, t.inspection_id, t.inspection_type)
+
+
+def apply_verdict(ctx: InspectorContext, r, question: str, cs, a: dict, inspection_id: str, itype: str) -> None:
+    """A model's answer to one closed question about region ``r`` (candidate crop or chunk question)."""
     f = ctx.region_findings.get(r.id)
-    cs = t.context["cropset"]
     if f is None:
         return
     f.images = dict(cs.paths)
-    if rec.status != "completed":
-        f.explanation += f"; model check {rec.status}: {'; '.join(rec.errors[:2])}"
-        return
-    a = rec.answer
     f.origin = "vision+deterministic"
-    f.inspection_type = t.inspection_type
-    f.inspection_id = t.inspection_id
+    f.inspection_type = itype
+    f.inspection_id = inspection_id
     f.decision = a["decision"]
     f.element_type = a["element_type"]
     f.confidence = float(a["confidence"])
     f.model_evidence = list(a.get("observed_evidence", []))
-    f.explanation = f"Q: {t.context['question']} -> {a['decision']} ({a['element_type']}): {a.get('explanation', '')}"
+    f.explanation = f"Q: {question} -> {a['decision']} ({a['element_type']}): {a.get('explanation', '')}"
     f.requires_manual_review = bool(a.get("requires_manual_review")) or a["decision"] == "uncertain"
     _, on_conf, on_rej, _ = QUESTIONS.get(r.code, ("", "NONE", "NONE", ()))
     op = on_conf if a["decision"] == "confirm" else on_rej if a["decision"] == "reject" else "NONE"
@@ -205,7 +232,7 @@ def apply_candidate_answer(ctx: InspectorContext, t: InspectionTask, rec) -> Non
     f.proposed_correction = {"operation": op, "value": TYPE_TO_OPENING.get(a["element_type"], a["element_type"])}
 
 
-def findings_from_answer(ctx: InspectorContext, t: InspectionTask, rec, itype: str) -> int:
+def findings_from_answer(ctx: InspectorContext, t: InspectionTask, rec, itype: str, core=None) -> int:
     """Room / wall / overview answers -> vision findings. Returns the number created."""
     if rec.status != "completed":
         return 0
@@ -217,7 +244,20 @@ def findings_from_answer(ctx: InspectorContext, t: InspectionTask, rec, itype: s
             ctx.confirmations[itype] = ctx.confirmations.get(itype, 0) + 1
             continue
         loc, ids, notes = fm.locate_answer(fa, cs)
+        if core is not None and loc.get("precision") == "element" and ids:
+            # a long element crossing several chunks: the evidence is the part of it inside THIS chunk's core
+            from shapely.geometry import box as _box
+            from shapely.ops import unary_union
+            part = unary_union([ctx.view.elements[e].geometry for e in ids if e in ctx.view.elements]).intersection(_box(*core))
+            if part.is_empty:
+                ctx.dropped_outside_core += 1
+                continue
+            loc = fm.location(part.bounds, "element")
         mb = loc.get("model_xy")
+        if core is not None:        # chunk: evidence must be inside the core (the context border belongs to a neighbour)
+            if mb is None or not (core[0] - 0.05 <= mb[0] <= core[2] + 0.05 and core[1] - 0.05 <= mb[1] <= core[3] + 0.05):
+                ctx.dropped_outside_core = getattr(ctx, "dropped_outside_core", 0) + 1
+                continue
         near = []
         if loc.get("bbox"):
             from ..preprocessing.discrepancy_detector import regions_in
@@ -229,6 +269,14 @@ def findings_from_answer(ctx: InspectorContext, t: InspectionTask, rec, itype: s
                 bb = (float(P[0][0]) - half, float(P[0][1]) - half, float(P[1][0]) + half, float(P[1][1]) + half)
             near = regions_in(ctx.regions, bb)
         raw_near = [rid for r in near for rid in r.raw_ids][:20]
+        if itype == "chunk" and ids:     # the same element reported by two neighbouring chunks: one finding
+            dup = next((f for f in fm.findings if f.origin == "vision" and f.inspection_type == "chunk"
+                        and f.issue_type == fa["issue_type"] and set(f.reconstructed_element_ids) == set(ids)), None)
+            if dup is not None:
+                dup.model_evidence += [e for e in fa["observed_evidence"] if e not in dup.model_evidence]
+                dup.confidence = max(dup.confidence or 0.0, float(fa["confidence"]))
+                dup.explanation += f"; also reported by {t.inspection_id}"
+                continue
         fm.add(inspection_id=t.inspection_id, inspection_type=itype, category=fa["category"],
                issue_type=fa["issue_type"], description=fa["interpretation"][:600], origin="vision",
                original_cad_evidence=fm.cad_evidence_in(cs.frame.bounds if not mb else

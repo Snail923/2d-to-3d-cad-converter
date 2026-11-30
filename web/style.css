@@ -216,3 +216,7 @@ table.cmp td.better { color: #2e7d32; font-weight: 600; } table.cmp td.worse { c
 #svg .l3mark { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-dasharray: 6 3; cursor: pointer; pointer-events: stroke; }
 #svg .l3mark.on { stroke-width: 4; stroke-dasharray: none; }
 #svg .l3num { font-size: 0.35px; font-weight: 700; cursor: pointer; paint-order: stroke; stroke: #fff; stroke-width: 0.06px; }
+#svg .l3chunk { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-dasharray: 4 4; pointer-events: none; }
+#svg .l3chunk.st-running { stroke-width: 3; stroke-dasharray: none; fill: #1f5fd6; fill-opacity: .06; }
+#svg .l3chunk.st-done { stroke-dasharray: none; stroke-opacity: .6; }
+#svg .l3chunk.st-clean { stroke-opacity: .5; }

@@ -6,10 +6,14 @@
 
 const API = "/api/layer3/";
 const STORE = "cad2d3d.layer3";
+const SETTINGS_VERSION = 2;          // 2: chunks replace rooms / wall strips as the main inspection
 const DEFAULTS = { provider: "lmstudio", base_url: "http://localhost:1234", model: "", mode: "suggest",
+  chunk_size: 5, max_chunks: 30, skip_clean: true, no_think: false,
   max_rooms: 3, max_wall_tiles: 6, max_door_candidates: 10, max_window_candidates: 10,
-  overview: true, rooms: true, walls: true, doors: true, windows: true, consistency: true,
+  overview: false, chunks: true, leftovers: true, rooms: false, walls: false,
   show: { error: true, possible_error: true, uncertain: true, not_reviewed: true, intentional: false } };
+const CHUNK_STYLE = { queued: "#9aa3b2", running: "#1f5fd6", done: "#2e7d32", invalid: "#c62828", failed: "#c62828",
+  skipped: "#9aa3b2", over_limit: "#c9a400", clean: "#d5d9e3" };
 const VERDICT_COLOUR = { error: "#d32f2f", possible_error: "#ef6c00", uncertain: "#c9a400", not_reviewed: "#7e57c2",
   intentional: "#2e7d32" };
 const PORT_OF = { lmstudio: "http://localhost:1234", ollama: "http://localhost:11434", openai_compatible: "http://localhost:8080" };
@@ -38,8 +42,12 @@ export class Layer3Panel {
   constructor(app) {
     this.app = app;                    // { root, getRun, world, zoomTo, select, applyCorrections, setStatus }
     this.s = { ...DEFAULTS };
-    try { const st = JSON.parse(localStorage.getItem(STORE) || "{}"); Object.assign(this.s, st.settings || {}); this.lastJob = st.job || null; }
-    catch { /* private mode */ }
+    try {
+      const st = JSON.parse(localStorage.getItem(STORE) || "{}"), saved = st.settings || {};
+      if ((st.v || 1) < SETTINGS_VERSION)        // settings of the first version: rooms / wall strips on (slow)
+        for (const k of ["overview", "rooms", "walls", "doors", "windows", "consistency", "max_rooms", "max_wall_tiles"]) delete saved[k];
+      Object.assign(this.s, saved); this.lastJob = st.job || null;
+    } catch { /* private mode */ }
     this.s.show = { ...DEFAULTS.show, ...(this.s.show || {}) };
     this.available = null; this.problem = null;
     this.job = null; this.st = null; this.logNext = 0; this.log = []; this.models = [];
@@ -47,7 +55,7 @@ export class Layer3Panel {
     this.render();
     this.ping();
   }
-  save() { try { localStorage.setItem(STORE, JSON.stringify({ settings: this.s, job: this.job || this.lastJob })); } catch { /* private mode */ } }
+  save() { try { localStorage.setItem(STORE, JSON.stringify({ v: SETTINGS_VERSION, settings: this.s, job: this.job || this.lastJob })); } catch { /* private mode */ } }
 
   // ---------------------------------------------------------------- server
   async ping() {
@@ -62,7 +70,7 @@ export class Layer3Panel {
   }
   modelCfg() {
     const s = this.s;
-    return { provider: s.provider, base_url: s.base_url, model: s.model };
+    return { provider: s.provider, base_url: s.base_url, model: s.model, no_think: !!s.no_think };
   }
   async findModels() {
     this.msg = "asking the model server…"; this.render();
@@ -86,9 +94,11 @@ export class Layer3Panel {
     if (run.method === "compare") { alert("Choose which result to check (Approach 1 / Approach 2) first."); return; }
     const s = this.s;
     const cfg = { model: this.modelCfg(), mode: s.mode,
+      chunks: { size_m: +s.chunk_size, max_chunks: +s.max_chunks, skip_clean: !!s.skip_clean },
       limits: { max_rooms: +s.max_rooms, max_wall_tiles: +s.max_wall_tiles, max_door_candidates: +s.max_door_candidates,
         max_window_candidates: +s.max_window_candidates },
-      stages: { overview: s.overview, rooms: s.rooms, walls: s.walls, doors: s.doors, windows: s.windows, consistency: s.consistency } };
+      stages: { overview: s.overview, chunks: s.chunks, rooms: s.rooms, walls: s.walls,
+        doors: s.leftovers, windows: s.leftovers, consistency: s.leftovers } };
     this.busy = true; this.render();
     try {
       const j = await api("start", { file_name: run.fileName, dxf_b64: b64(run.fileBytes), method: run.method,
@@ -143,10 +153,23 @@ export class Layer3Panel {
   drawMarkers() {
     const world = this.app.world();
     if (!world) return;
-    const old = world.querySelector("#l3marks");
-    if (old) old.remove();
+    for (const id of ["#l3marks", "#l3chunks"]) { const old = world.querySelector(id); if (old) old.remove(); }
     if (!this.st || !this.st.findings) return;
     const NS = "http://www.w3.org/2000/svg";
+    const gc = document.createElementNS(NS, "g");             // the chunks, coloured by state while the run goes
+    gc.setAttribute("id", "l3chunks");
+    for (const c of this.st.chunks || []) {
+      if (c.state === "empty") continue;
+      const [x0, y0, x1, y1] = c.core, col = CHUNK_STYLE[c.state] || "#9aa3b2";
+      const r = document.createElementNS(NS, "rect");
+      Object.entries({ x: x0, y: -y1, width: x1 - x0, height: y1 - y0, class: `l3chunk st-${c.state}`, stroke: col })
+        .forEach(([a, v]) => r.setAttribute(a, v));
+      const tt = document.createElementNS(NS, "title");
+      tt.textContent = `${c.id}: ${c.state}${c.questions ? ` · ${c.questions} question(s)` : ""}${c.seconds != null ? ` · ${c.seconds.toFixed(1)} s` : ""}`;
+      r.appendChild(tt);
+      gc.appendChild(r);
+    }
+    world.appendChild(gc);
     const g = document.createElementNS(NS, "g");
     g.setAttribute("id", "l3marks");
     this.st.findings.forEach((f, k) => {
@@ -216,20 +239,31 @@ export class Layer3Panel {
       ${this.msg ? `<div class="small ${this.msgOk ? "ok" : "err"}">${esc(this.msg)}</div>` : ""}
       <details class="l3limits"><summary class="small">what to check (limits per run)</summary>
         <div class="l3grid small">
-          <label>rooms <input data-s="max_rooms" type="number" min="0" max="200" value="${s.max_rooms}"></label>
-          <label>wall strips <input data-s="max_wall_tiles" type="number" min="0" max="500" value="${s.max_wall_tiles}"></label>
-          <label>door candidates <input data-s="max_door_candidates" type="number" min="0" max="300" value="${s.max_door_candidates}"></label>
-          <label>window candidates <input data-s="max_window_candidates" type="number" min="0" max="300" value="${s.max_window_candidates}"></label>
+          <label title="Side of a chunk's core in the drawing. Smaller: more detail, more requests">chunk size (m) <input data-s="chunk_size" type="number" min="2" max="20" step="0.5" value="${s.chunk_size}"></label>
+          <label>max chunks <input data-s="max_chunks" type="number" min="0" max="500" value="${s.max_chunks}"></label>
         </div>
-        <div class="small">${[["overview", "overview"], ["rooms", "rooms"], ["walls", "walls"], ["doors", "doors"], ["windows", "windows"], ["consistency", "other geometric checks"]].map(([k, t]) =>
-          `<label><input type="checkbox" data-b="${k}" ${s[k] ? "checked" : ""}> ${t}</label>`).join(" ")}</div>
-        <p class="small muted">Each check is one request to the model (seconds to a minute each on a local GPU). Start small.</p>
+        <div class="small">
+          <label title="Chunks where the geometry checks found nothing and every element is certain are not sent"><input type="checkbox" data-b="skip_clean" ${s.skip_clean ? "checked" : ""}> skip chunks with nothing to check</label><br>
+          <label title="Adds /no_think: Qwen3-style reasoning models then answer at once instead of thinking for minutes (other models ignore it)"><input type="checkbox" data-b="no_think" ${s.no_think ? "checked" : ""}> short answers: no hidden thinking</label><br>
+          <label><input type="checkbox" data-b="chunks" ${s.chunks ? "checked" : ""}> chunks</label>
+          <label title="One picture of the whole floor first; chunks it points at are checked even when clean"><input type="checkbox" data-b="overview" ${s.overview ? "checked" : ""}> overview first</label>
+          <label title="Questions that did not fit into their chunk (more than 8 in one chunk, or chunks over the limit): one request each"><input type="checkbox" data-b="leftovers" ${s.leftovers ? "checked" : ""}> leftover questions</label></div>
+        <details><summary class="small muted">older stages (slow: large requests)</summary>
+          <div class="small"><label><input type="checkbox" data-b="rooms" ${s.rooms ? "checked" : ""}> rooms</label>
+            <label><input type="checkbox" data-b="walls" ${s.walls ? "checked" : ""}> wall strips</label></div>
+          <div class="l3grid small">
+            <label>rooms <input data-s="max_rooms" type="number" min="0" max="200" value="${s.max_rooms}"></label>
+            <label>wall strips <input data-s="max_wall_tiles" type="number" min="0" max="500" value="${s.max_wall_tiles}"></label>
+            <label>door questions <input data-s="max_door_candidates" type="number" min="0" max="300" value="${s.max_door_candidates}"></label>
+            <label>window questions <input data-s="max_window_candidates" type="number" min="0" max="300" value="${s.max_window_candidates}"></label></div></details>
+        <p class="small muted">One request per chunk (all its questions together). The log shows the seconds and tokens of each request.</p>
       </details>
       <div class="row"><button class="btn primary" data-do="start" ${running || this.busy || !run.fileBytes ? "disabled" : ""}>Check ${run.method === "sympoint" ? "approach 2" : "approach 1"} result</button>
         <button class="btn" data-do="stop" ${running ? "" : "disabled"}>Stop</button>
         ${st && st.report_url ? `<a class="btn small" href="${esc(st.report_url)}" target="_blank" rel="noopener">Full report</a>` : ""}</div>
       ${st ? `<div class="small">${esc(st.state === "done" ? `Done in ${st.elapsed_s} s${st.vision_used ? ` · model ${st.model}` : " · no model used: geometry checks only"}`
         : st.state === "failed" ? "Failed: " + (st.error || "") : `${st.stage || st.state}… ${st.elapsed_s} s`)}
+        ${st.chunks && st.chunks.length ? ` · chunks ${st.chunks.filter((c) => ["done", "invalid", "failed", "skipped"].includes(c.state)).length}/${st.chunks.filter((c) => !["empty", "clean", "over_limit"].includes(c.state)).length}` : ""}
         ${rq ? ` · requests ${rq.done}/${rq.planned}${rq.cached ? ` (${rq.cached} cached)` : ""}${rq.invalid ? ` · ${rq.invalid} invalid` : ""}${rq.failed ? ` · ${rq.failed} failed` : ""}${rq.skipped ? ` · ${rq.skipped} skipped` : ""}` : ""}</div>
         <div class="l3bar"><i style="width:${pct}%"></i></div>
         <details class="l3log"><summary class="small muted">log</summary><pre class="mono small">${esc(this.log.slice(-60).join("\n"))}</pre></details>` : ""}

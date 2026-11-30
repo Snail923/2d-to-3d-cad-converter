@@ -26,6 +26,7 @@ class MockVisionClient(VisionModelClient):
         self._reachable = reachable
         self.requests: list[dict] = []
         self.task = None
+        self.usage: dict | None = None      # token usage to report for every request (tests)
 
     def set_task(self, task) -> None:
         """Called by the InspectionManager before each request (lets a responder see the task context)."""
@@ -43,7 +44,10 @@ class MockVisionClient(VisionModelClient):
     def _chat(self, system, prompt, images_b64, schema, mode, history=None) -> str:
         m = re.search(r"^TASK:\s*(\S+)", prompt, re.M)
         req = {"task": m.group(1) if m else None, "prompt": prompt, "system": system, "n_images": len(images_b64),
-               "schema": schema, "attempt": 1 + len(history or []) // 2, "task_obj": self.task}
+               "schema": schema, "attempt": 1 + len(history or []) // 2, "task_obj": self.task,
+               "max_tokens": self.out_tokens()}
+        if self.usage is not None:
+            self.last_usage = dict(self.usage)
         self.requests.append(req)
         if self.responder is None:
             return json.dumps({"status": "completed", "summary": "mock", "findings": [], "regions": []})

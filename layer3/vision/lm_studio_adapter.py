@@ -58,7 +58,7 @@ class OpenAICompatibleClient(VisionModelClient):
 
     def _chat(self, system, prompt, images_b64, schema, mode, history=None) -> str:
         payload = {"model": self.model, "messages": self._messages(system, prompt, images_b64, schema, mode, history),
-                   "temperature": self.temperature, "max_tokens": self.max_tokens, "stream": False}
+                   "temperature": self.temperature, "max_tokens": self.out_tokens(), "stream": False}
         if schema is not None and mode == "json_schema":
             payload["response_format"] = {"type": "json_schema",
                                           "json_schema": {"name": "layer3_result", "strict": False, "schema": schema}}
@@ -69,6 +69,10 @@ class OpenAICompatibleClient(VisionModelClient):
             msg = data["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
             raise TransportError(f"unexpected completion format: {str(data)[:200]}") from None
+        u = data.get("usage") or {}
+        think = msg.get("reasoning_content") or msg.get("reasoning") or ""
+        self.last_usage = {"prompt_tokens": u.get("prompt_tokens"), "output_tokens": u.get("completion_tokens"),
+                           "thinking_chars": len(think)}
         content = msg.get("content")
         if isinstance(content, list):  # some servers return content parts
             content = "".join(p.get("text", "") for p in content if isinstance(p, dict))

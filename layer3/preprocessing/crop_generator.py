@@ -99,6 +99,35 @@ class CropGenerator:
                                                      round(min(length, (s + L) if n > 1 else length), 3)]}))
         return out
 
+    def building_extent(self, regions=()) -> tuple:
+        """Bounds of what is worth inspecting: live building elements and the geometric regions (not title blocks)."""
+        bbs = [e.bbox() for e in self.v.elements.values() if e.live and e.category in
+               ("wall", "door", "window", "opening", "room", "column", "stair", "hypothesis_wall")]
+        bbs += [r.bbox for r in regions]
+        if not bbs:
+            return self.v.bounds
+        return (min(b[0] for b in bbs), min(b[1] for b in bbs), max(b[2] for b in bbs), max(b[3] for b in bbs))
+
+    def chunk_specs(self, regions=()) -> list[CropSpec]:
+        """Square chunks covering the building: a core of ``size_m`` plus ``overlap_m`` of faded context."""
+        c = self.cfg["chunks"]
+        size, ov = float(c["size_m"]), float(c["overlap_m"])
+        x0, y0, x1, y1 = self.building_extent(regions)
+        nx, ny = max(1, math.ceil((x1 - x0) / size)), max(1, math.ceil((y1 - y0) / size))
+        # centre the grid on the building so the outer chunks are not mostly empty
+        x0 -= (nx * size - (x1 - x0)) / 2
+        y0 -= (ny * size - (y1 - y0)) / 2
+        out = []
+        for j in range(ny - 1, -1, -1):              # top row first (reading order on screen)
+            for i in range(nx):
+                core = (x0 + i * size, y0 + j * size, x0 + (i + 1) * size, y0 + (j + 1) * size)
+                k = len(out) + 1
+                out.append(CropSpec(f"chunk_{k:03d}", "chunk",
+                                    bounds=(core[0] - ov, core[1] - ov, core[2] + ov, core[3] + ov),
+                                    meta={"core": [round(v, 4) for v in core], "index": k, "row": ny - 1 - j, "col": i,
+                                          "grid": [nx, ny], "markers": []}))
+        return out
+
     def candidate_spec(self, cid: str, bbox, focus_ids=(), region_ids=(), min_size: float | None = None) -> CropSpec:
         rc = self.rc
         b = square_bounds(bbox, rc["crop_margin_m"], min_size or rc["min_crop_m"], rc["max_crop_m"])
@@ -113,6 +142,9 @@ class CropGenerator:
             f = ImageFrame.fit("overview", spec.bounds, rc["overview_px"], v.dxf_tf, grid_cells=rc["grid_cells"])
             self.overview_frame = f
             return f
+        if spec.kind == "chunk":
+            return ImageFrame.fit(spec.id, spec.bounds, int(self.cfg["chunks"]["px"]), v.dxf_tf,
+                                  grid_cells=int(self.cfg["chunks"].get("grid_cells", 3)), parent=self.overview_frame)
         if spec.kind == "wall_tile":
             return ImageFrame.oriented(spec.id, spec.center, spec.length_m, spec.width_m, spec.angle_deg, rc["crop_px"],
                                        v.dxf_tf, grid_cells=0, parent=self.overview_frame)
@@ -124,6 +156,10 @@ class CropGenerator:
         a = self.ann
         ann = Annotations(missing_lines=a.missing_lines, conflict_ids=a.conflict_ids, uncertain_ids=a.uncertain_ids,
                           focus_box=spec.focus_box, focus_ids=set(spec.focus_ids))
+        if spec.kind == "chunk":
+            ann.core_box = tuple(spec.meta["core"])
+            ann.markers = [(lb, tuple(bb)) for lb, bb in spec.meta.get("markers", [])]
+            ann.tag_ids = set(spec.meta.get("tag_ids") or [])
         tags = TagMap()
         # focus elements get the first tags (W1 = the wall inspected, R1 = the room, ...)
         for eid in spec.focus_ids:
@@ -136,7 +172,7 @@ class CropGenerator:
             e = self.v.elements.get(eid)
             if e is not None and spec.kind == "candidate":
                 hl.update(e.source_raw_ids)
-        imgs = {"original": render_original(self.v, f, self.rc),
+        imgs = {"original": render_original(self.v, f, self.rc, ann=ann if spec.kind == "chunk" else None),
                 "reconstructed": render_reconstructed(self.v, f, self.rc, ann, tags, grid),
                 "overlay": render_overlay(self.v, f, self.rc, ann, tags, grid, legend=spec.kind == "overview")}
         if grid:  # the reference keeps the grid too, so cells mean the same place in all three

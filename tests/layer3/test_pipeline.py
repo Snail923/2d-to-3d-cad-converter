@@ -37,8 +37,17 @@ def no_windows():
     return run_layer2(DXF, config_overrides=NO_WINDOWS)
 
 
+def chunk_answer(req, answer="confirm", is_="window", conf=0.97):
+    import re
+    qs = re.findall(r"^(Q\d+):", req["prompt"], re.M)
+    return {"checks": [{"q": q, "answer": answer, "is": is_, "confidence": conf, "seen": "thin parallel lines in the wall"}
+                       for q in qs], "findings": []}
+
+
 def confirm_all(req):
     t = req["task"]
+    if t == "chunk":
+        return chunk_answer(req)
     if t in ("door", "window", "candidate"):
         return {"analysis": "a", "decision": "confirm", "element_type": "window" if t == "window" else "door",
                 "observed_evidence": ["thin parallel lines in the wall", "wall faces stop"], "confidence": 0.97,
@@ -182,7 +191,7 @@ def test_suggest_mode_never_changes_the_model(tmp_path):
 
 def test_failures_are_isolated_and_reported(tmp_path):
     def flaky(req):
-        if req["task"] == "room":
+        if req["task"] == "chunk":
             raise RuntimeError("model crashed")
         if req["task"] == "window":
             return "I am not sure what this is."                   # never valid JSON
@@ -190,9 +199,11 @@ def test_failures_are_isolated_and_reported(tmp_path):
     pipe, st = run_layer2(DXF, config_overrides=NO_WINDOWS)
     rep = VerificationPipeline(cfg(model={"max_retries": 1}), client=MockVisionClient(responder=flaky)).run(pipe, st, str(tmp_path))
     by = rep["inspection_summary"]
-    assert by["room"]["failed"] == by["room"]["requests"] > 0
+    assert by["chunk"]["failed"] == by["chunk"]["requests"] > 0
+    assert all(c["state"] == "failed" for c in rep["chunks"] if c["state"] not in ("clean", "empty"))
+    # the questions of the failed chunks were asked again one by one by the separate stages
     assert by["window"]["invalid"] == by["window"]["requests"] > 0
-    assert by["wall"]["completed"] > 0                              # the other stages continued
+    assert by.get("door", {}).get("completed", 0) + by.get("candidate", {}).get("completed", 0) > 0
     assert os.path.exists(rep["outputs"]["report_html"])
 
 

@@ -38,7 +38,8 @@
     "door",
     "window",
     "consistency",
-    "candidate"
+    "candidate",
+    "chunk"
    ]
   },
   "category": {

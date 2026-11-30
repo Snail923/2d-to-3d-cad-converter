@@ -1,0 +1,17 @@
+# version: 1.0.0
+TASK: chunk
+Check one square piece of the floor plan: chunk {chunk} of {chunks}, {size} m x {size} m (one image pixel = {mpp} m).
+Image 1 = ORIGINAL drawing, image 2 = OVERLAY (original in grey, the reconstruction in colour with tags; red lines =
+original lines nothing explains). Only the area inside the dashed square counts. The faded border is context: never
+report something whose evidence is only in the faded border (the next chunk checks it).
+
+1. "checks": answer EVERY numbered question. Each refers to the red box with that number.
+{questions}
+2. "findings": up to {max_findings} other clear problems inside the square: something drawn in the ORIGINAL that the
+   reconstruction is missing, or a reconstructed element (tag) that the ORIGINAL does not show. Use the tags and the grid
+   cells (A1..{last_cell}). Leave it empty when the square matches.
+
+Be short: a few words per field, no explanations.
+
+Elements in the square (tag type details status):
+{elements}

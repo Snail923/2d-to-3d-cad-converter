@@ -1,0 +1,193 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Layer 3 chunk answer (model output)",
+ "type": "object",
+ "required": [
+  "checks",
+  "findings"
+ ],
+ "properties": {
+  "checks": {
+   "type": "array",
+   "maxItems": 12,
+   "description": "One entry per numbered question Q1, Q2, ...",
+   "items": {
+    "type": "object",
+    "required": [
+     "q",
+     "answer",
+     "is",
+     "confidence"
+    ],
+    "properties": {
+     "q": {
+      "type": "string",
+      "description": "Q1, Q2, ..."
+     },
+     "answer": {
+      "type": "string",
+      "enum": [
+       "confirm",
+       "reject",
+       "uncertain"
+      ]
+     },
+     "is": {
+      "type": "string",
+      "enum": [
+       "wall",
+       "window",
+       "door",
+       "sliding_door",
+       "double_door",
+       "passage",
+       "curtain_wall",
+       "railing",
+       "stair",
+       "column",
+       "furniture",
+       "annotation",
+       "nothing",
+       "other"
+      ],
+      "description": "what the boxed linework actually is"
+     },
+     "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "seen": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "what is drawn there, a few words"
+     }
+    }
+   }
+  },
+  "findings": {
+   "type": "array",
+   "maxItems": 5,
+   "description": "Other clear problems INSIDE the chunk square",
+   "items": {
+    "type": "object",
+    "required": [
+     "issue_type",
+     "category",
+     "target_tags",
+     "location_cells",
+     "evidence",
+     "verdict",
+     "confidence",
+     "proposed_operation"
+    ],
+    "properties": {
+     "issue_type": {
+      "type": "string",
+      "enum": [
+       "missing_wall",
+       "false_wall",
+       "misplaced_wall",
+       "duplicate_wall",
+       "wall_gap",
+       "wrong_connection",
+       "wrong_thickness",
+       "missing_door",
+       "missing_window",
+       "false_opening",
+       "wrong_opening_type",
+       "misplaced_opening",
+       "wrong_opening_size",
+       "room_boundary_error",
+       "wrong_room_type",
+       "missing_room",
+       "confirmed_correct",
+       "other"
+      ]
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "wall",
+       "door",
+       "window",
+       "opening",
+       "room",
+       "column",
+       "stair",
+       "railing",
+       "furniture",
+       "other"
+      ]
+     },
+     "target_tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 4
+     },
+     "location_cells": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 3
+     },
+     "evidence": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "what is drawn, a few words"
+     },
+     "verdict": {
+      "type": "string",
+      "enum": [
+       "error",
+       "possible_error",
+       "uncertain"
+      ]
+     },
+     "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "proposed_operation": {
+      "type": "string",
+      "enum": [
+       "ADD_WALL",
+       "REMOVE_FALSE_WALL",
+       "MOVE_WALL",
+       "MERGE_WALL_SEGMENTS",
+       "SPLIT_WALL",
+       "RECONNECT_WALL",
+       "ADD_DOOR",
+       "ADD_WINDOW",
+       "REMOVE_FALSE_OPENING",
+       "MOVE_DOOR",
+       "MOVE_WINDOW",
+       "RESIZE_OPENING",
+       "RECLASSIFY_OPENING",
+       "SPLIT_ROOM",
+       "MERGE_ROOM",
+       "REPAIR_ROOM_BOUNDARY",
+       "RECLASSIFY_ROOM",
+       "CONFIRM",
+       "NONE"
+      ]
+     },
+     "operation_value": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "notes": {
+   "type": "string",
+   "maxLength": 300
+  }
+ }
+}

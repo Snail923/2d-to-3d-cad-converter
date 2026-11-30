@@ -169,7 +169,9 @@ class Job:
                    "cached": sum(1 for x in recs if x.cached), "invalid": sum(1 for x in recs if x.status == "invalid"),
                    "failed": sum(1 for x in recs if x.status == "failed"),
                    "skipped": sum(1 for x in recs if x.status == "skipped")}
-        out = {"job": self.id, "state": self.state, "elapsed_s": round(time.time() - self.t0, 1),
+        ctx = self.vp.live.get("context") if self.vp is not None else None
+        chunks = [dict(c) for c in (getattr(ctx, "chunks", None) or [])]
+        out = {"job": self.id, "state": self.state, "elapsed_s": round(time.time() - self.t0, 1), "chunks": chunks,
                "stage": (self.vp.live.get("stage") if self.vp is not None else None), "requests": req,
                "log": self.log[log_from:], "log_next": len(self.log), "error": self.error,
                "findings": self.findings()}
@@ -188,7 +190,8 @@ def _config_overrides(c: dict) -> dict:
     ov: dict = {}
     m = {k: v for k, v in (c.get("model") or {}).items()
          if k in ("provider", "base_url", "model", "api_key", "timeout_s", "max_image_side_px", "temperature",
-                  "max_output_tokens", "context_window", "probe_vision", "structured_output", "max_retries")
+                  "max_output_tokens", "context_window", "probe_vision", "structured_output", "max_retries",
+                  "no_think")
          and v not in (None, "")}
     if m:
         ov["model"] = m
@@ -196,7 +199,9 @@ def _config_overrides(c: dict) -> dict:
         ov["mode"] = c["mode"]
     for sec, keys in (("limits", ("max_rooms", "max_wall_tiles", "max_door_candidates", "max_window_candidates",
                                   "inspect_all_walls")),
-                      ("stages", ("overview", "rooms", "walls", "doors", "windows", "consistency"))):
+                      ("stages", ("overview", "chunks", "rooms", "walls", "doors", "windows", "consistency")),
+                      ("chunks", ("size_m", "overlap_m", "max_chunks", "skip_clean", "max_questions", "max_output_tokens",
+                                  "px", "images"))):
         d = {k: v for k, v in (c.get(sec) or {}).items() if k in keys and v is not None}
         if d:
             ov[sec] = d

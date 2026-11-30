@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from PIL import Image
 from shapely.geometry import Polygon
 
-from .cad_renderer import Canvas, draw_original, font, rgb, scale_bar
+from .cad_renderer import Canvas, draw_chunk_frame, draw_original, font, rgb, scale_bar
 from .coordinate_transform import ImageFrame, grid_label
 
 PREFIX = {"wall": "W", "door": "D", "window": "N", "opening": "O", "room": "R", "column": "C", "stair": "S",
@@ -54,6 +54,9 @@ class Annotations:
     uncertain_ids: set = field(default_factory=set)
     focus_box: tuple | None = None                           # model bbox framed in the crops (never painted over)
     focus_ids: set = field(default_factory=set)
+    core_box: tuple | None = None                            # chunk views: the core (outside is faded context)
+    markers: list = field(default_factory=list)              # chunk views: [(label "Q1", model bbox)]
+    tag_ids: set | None = None                               # only these elements get tags (None: all)
 
 
 def _visible(view, frame: ImageFrame):
@@ -87,14 +90,20 @@ def _draw_elements(cv: Canvas, view, frame: ImageFrame, rcfg: dict, ann: Annotat
             p = g.representative_point()
         return (p.x, p.y)
 
+    all_tags = tags
     for e in _visible(view, frame):
+        tags = all_tags if (all_tags is None or ann.tag_ids is None or e.id in ann.tag_ids) else None
         conflict = e.id in ann.conflict_ids
         uncertain = e.id in ann.uncertain_ids or e.status == "NEEDS_REVIEW"
         if e.category in ("room", "hypothesis_room"):
             if not show_rooms:
                 continue
             col = rgb(cols["conflict"] if e.category == "hypothesis_room" or conflict else cols["room"])
-            cv.polygon(e.geometry, fill=(*col, 28), outline=col, width=2)
+            if e.category == "hypothesis_room":       # a proposal: outline only, never hide the drawing under it
+                for ring in [e.geometry.exterior] if e.geometry.geom_type == "Polygon" else [g.exterior for g in e.geometry.geoms]:
+                    cv.polyline(list(ring.coords), col, 2, dash=7)
+            else:
+                cv.polygon(e.geometry, fill=(*col, 28), outline=col, width=2)
             pos = lpos(e.geometry, line=False) if tags is not None else None
             if pos:
                 label_items.append((pos, tags.tag(e), col, 1.25))
@@ -192,6 +201,7 @@ def render_reconstructed(view, frame: ImageFrame, rcfg: dict, ann: Annotations |
     draw_grid(cv, grid, rgb(rcfg["colors"]["grid"]))            # under the elements: tags stay readable
     _draw_elements(cv, view, frame, rcfg, ann, tags, alpha=150)
     _draw_focus(cv, ann, rcfg)
+    draw_chunk_frame(cv, ann, rcfg)
     scale_bar(cv)
     return cv.img
 
@@ -210,6 +220,7 @@ def render_overlay(view, frame: ImageFrame, rcfg: dict, ann: Annotations | None 
     for ln in ann.missing_lines:
         cv.polyline(list(ln.coords), red, w)
     _draw_focus(cv, ann, rcfg)
+    draw_chunk_frame(cv, ann, rcfg)
     if legend:
         draw_legend(cv, rcfg)
     scale_bar(cv)

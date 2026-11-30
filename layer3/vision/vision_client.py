@@ -67,6 +67,7 @@ class StructuredResult:
     seconds: float = 0.0
     model: str | None = None
     cached: bool = False
+    usage: dict | None = None      # prompt / output / thinking tokens summed over the attempts (if the server reports them)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -126,6 +127,9 @@ class VisionModelClient:
         self.max_retries = int(self.cfg.get("max_retries", 2))
         self.temperature = float(self.cfg.get("temperature", 0.1))
         self.max_tokens = int(self.cfg.get("max_output_tokens", 2048))
+        self.no_think = bool(self.cfg.get("no_think", False))
+        self._tok_override: int | None = None
+        self.last_usage: dict | None = None      # set by the adapters after each request
         self.max_side = int(self.cfg.get("max_image_side_px", 1280))
         self.detail = self.cfg.get("image_detail", "high")
         self.context_window = self.cfg.get("context_window")
@@ -195,13 +199,29 @@ class VisionModelClient:
         b64 = [encode_image(i, self.max_side) for i in images]
         return self._timed(lambda: self._chat(system, prompt, b64, None, "prompt_only"))
 
+    def out_tokens(self) -> int:
+        return self._tok_override or self.max_tokens
+
     def analyze_structured(self, images: list[Any], prompt: str, schema: dict, system: str | None = None,
-                           extra_check: Callable[[dict], list[str]] | None = None) -> StructuredResult:
+                           extra_check: Callable[[dict], list[str]] | None = None,
+                           max_tokens: int | None = None) -> StructuredResult:
         """Ask for JSON matching ``schema``; re-ask with the error on invalid output.
 
         ``extra_check`` adds semantic validation (e.g. "element ids must be from the supplied list")."""
         caps = self._require()
         b64 = [encode_image(i, self.max_side) for i in images]
+        if self.no_think:   # Qwen3-style switch: skip the hidden reasoning (other models ignore the line)
+            prompt = prompt + "\n/no_think"
+        self._tok_override = max_tokens
+        usage = {"prompt_tokens": 0, "output_tokens": 0, "thinking_chars": 0, "reported": False}
+
+        def add_usage():
+            u = self.last_usage
+            self.last_usage = None
+            if u:
+                usage["reported"] = True
+                for k in ("prompt_tokens", "output_tokens", "thinking_chars"):
+                    usage[k] += int(u.get(k) or 0)
         mode = caps.structured_output
         pref = self.cfg.get("structured_output", "auto")
         if pref != "auto":
@@ -217,6 +237,7 @@ class VisionModelClient:
                 self.stats["retries"] += 1
             try:
                 raw = self._timed(lambda: self._chat(system, prompt, b64, schema, mode, history))
+                add_usage()
             except TransportError as e:
                 status = getattr(e, "status", None)
                 if status == 400 and mode in ("json_schema", "json_object"):
@@ -242,12 +263,16 @@ class VisionModelClient:
             if extra_check is not None and not problems:
                 problems = extra_check(data)
             if not problems:
-                return StructuredResult(data, True, raw, attempts, errors, round(time.perf_counter() - t0, 3), self.model)
+                self._tok_override = None
+                return StructuredResult(data, True, raw, attempts, errors, round(time.perf_counter() - t0, 3), self.model,
+                                        usage=usage if usage["reported"] else None)
             errors.append(f"attempt {attempts}: " + "; ".join(problems[:8]))
             history = [{"role": "assistant", "content": raw[:4000]},
                        {"role": "user", "content": "Your JSON did not pass validation:\n- " + "\n- ".join(problems[:8])
                                                    + "\nReply again with ONLY the corrected JSON object."}]
-        return StructuredResult(None, False, raw, attempts, errors, round(time.perf_counter() - t0, 3), self.model)
+        self._tok_override = None
+        return StructuredResult(None, False, raw, attempts, errors, round(time.perf_counter() - t0, 3), self.model,
+                                usage=usage if usage["reported"] else None)
 
     def _timed(self, fn):
         t0 = time.perf_counter()

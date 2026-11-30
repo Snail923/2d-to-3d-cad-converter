@@ -49,10 +49,19 @@ class Finding:
         return asdict(self)
 
 
-def answer_problems(answer: dict, tags, frame, kind: str) -> list[str]:
+def answer_problems(answer: dict, tags, frame, kind: str, questions=None) -> list[str]:
     """Semantic checks of a model answer (used for the controlled retry)."""
     probs = []
-    if kind != "inspection":
+    if kind == "chunk":
+        want = set(questions or [])
+        got = [str(c.get("q", "")).strip().upper() for c in answer.get("checks", [])]
+        for q in got:
+            if q not in want:
+                probs.append(f"checks: '{q}' is not one of the questions ({', '.join(sorted(want)) or 'none'})")
+        missing = sorted(want - set(got))
+        if missing:
+            probs.append(f"checks: answer every question; missing {', '.join(missing)}")
+    elif kind != "inspection":
         return probs
     known = set(tags.id_of) if tags is not None else set()
     labels = set(frame.grid_labels()) if frame is not None and frame.grid_cells else set()

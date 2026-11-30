@@ -91,7 +91,7 @@ class OllamaClient(VisionModelClient):
             msgs.append({"role": "system", "content": system})
         msgs.append({"role": "user", "content": text, "images": images_b64})
         msgs += history or []
-        opts = {"temperature": self.temperature, "num_predict": self.max_tokens}
+        opts = {"temperature": self.temperature, "num_predict": self.out_tokens()}
         if self.context_window:
             opts["num_ctx"] = int(self.context_window)
         payload = {"model": self.model, "messages": msgs, "stream": False, "options": opts}
@@ -100,6 +100,9 @@ class OllamaClient(VisionModelClient):
         elif schema is not None and mode == "json_object":
             payload["format"] = "json"
         data = http_json("POST", f"{self.base_url}/api/chat", payload, self._headers(), self.timeout)
+        msg = data.get("message") or {}
+        self.last_usage = {"prompt_tokens": data.get("prompt_eval_count"), "output_tokens": data.get("eval_count"),
+                           "thinking_chars": len(msg.get("thinking") or "")}
         try:
             return data["message"]["content"] or ""
         except (KeyError, TypeError):

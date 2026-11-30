@@ -67,7 +67,8 @@ def write_html(report: dict, path: str) -> None:
     s = report["summary"]
     corr = {c["correction_id"]: c for c in report["corrections"]}
     model = report.get("model") or {}
-    stats = [("rooms inspected", f"{s['rooms_inspected']} / {s['rooms_total']}"),
+    stats = [("chunks inspected", f"{s.get('chunks_inspected', 0)} / {s.get('chunks_total', 0)}"),
+             ("rooms inspected", f"{s['rooms_inspected']} / {s['rooms_total']}"),
              ("wall strips inspected", s["wall_tiles_inspected"]), ("door candidates", s["door_candidates"]),
              ("window candidates", s["window_candidates"]), ("potential missing elements", s["potential_missing_elements"]),
              ("potential duplicates", s["potential_duplicates"]), ("geometric inconsistencies", s["geometric_inconsistencies"]),

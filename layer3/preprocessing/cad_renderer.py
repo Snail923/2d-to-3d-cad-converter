@@ -134,10 +134,58 @@ def scale_bar(cv: Canvas, color=(0, 85, 204)) -> None:
     cv.text_px((x0, y - 6), f"{length} m", 13, color, anchor="ls", halo=True)
 
 
-def render_original(view, frame: ImageFrame, rcfg: dict, highlight_raw: set | None = None) -> Image.Image:
+def draw_chunk_frame(cv: Canvas, ann, rcfg: dict) -> None:
+    """Chunk views: fade everything outside the core, outline the core, draw the numbered question boxes."""
+    if ann is None:
+        return
+    W, H = cv.frame.width, cv.frame.height
+    core = getattr(ann, "core_box", None)
+    if core is not None:
+        x0, y0, x1, y1 = core
+        P = cv.px([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        a, b = min(p[0] for p in P), min(p[1] for p in P)
+        c, d = max(p[0] for p in P), max(p[1] for p in P)
+        fade = (255, 255, 255, 165)
+        for box in ((0, 0, W, b), (0, d, W, H), (0, b, a, d), (c, b, W, d)):
+            if box[2] > box[0] and box[3] > box[1]:
+                cv.draw.rectangle(box, fill=fade)
+        cv.rect_px((a, b, c, d), rgb(rcfg["colors"].get("core", "#203a8f")), width=2, dash=10)
+    red = rgb(rcfg["colors"]["highlight"])
+    boxes = []
+    for label, bb in getattr(ann, "markers", None) or []:
+        x0, y0, x1, y1 = bb
+        P = cv.px([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        a, b = min(p[0] for p in P) - 3, min(p[1] for p in P) - 3
+        c, d = max(p[0] for p in P) + 3, max(p[1] for p in P) + 3
+        cv.rect_px((a, b, c, d), red, width=3)
+        boxes.append((label, a, b, c, d))
+    # labels: the first free spot around each box (above, below, left, right), never on another label
+    placed: list[tuple] = []
+    lw, lh = 30, 19
+    for label, a, b, c, d in boxes:
+        w = 10 * len(label) + 4
+        spots = [(a, b - lh - 1), (c - w, b - lh - 1), (a, d + 1), (c - w, d + 1), (a - w - 2, b), (c + 2, b),
+                 (a - w - 2, d - lh), (c + 2, d - lh), (a + 2, b + 2)]
+        best = None
+        for x, y in spots:
+            x = min(max(x, 0), W - w)
+            y = min(max(y, 0), H - lh)
+            r = (x, y, x + w, y + lh)
+            if all(r[2] <= q[0] or r[0] >= q[2] or r[3] <= q[1] or r[1] >= q[3] for q in placed):
+                best = r
+                break
+        if best is None:
+            best = (min(max(a, 0), W - w), min(max(b - lh - 1, 0), H - lh), 0, 0)
+            best = (best[0], best[1], best[0] + w, best[1] + lh)
+        placed.append(best)
+        cv.text_px((best[0] + 2, best[1] + 1), label, 17, red, anchor="lt", halo=True)
+
+
+def render_original(view, frame: ImageFrame, rcfg: dict, highlight_raw: set | None = None, ann=None) -> Image.Image:
     cols = rcfg["colors"]
     cv = Canvas(frame, rcfg.get("background", "#ffffff"))
     draw_original(cv, view.primitives_in(frame.bounds), rgb(cols["original"]), rcfg.get("line_px", 1),
                   rcfg.get("draw_text", True), highlight_raw, rgb(cols["highlight"]))
+    draw_chunk_frame(cv, ann, rcfg)
     scale_bar(cv)
     return cv.img

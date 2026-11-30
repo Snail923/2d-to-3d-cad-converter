@@ -25,6 +25,10 @@ SAMPLE = "02_multi_room_residential.dxf"
 
 
 def confirm(req):
+    if req["task"] == "chunk":
+        import re
+        return {"checks": [{"q": q, "answer": "confirm", "is": "wall", "confidence": 0.95, "seen": "two parallel lines"}
+                           for q in re.findall(r"^(Q\d+):", req["prompt"], re.M)], "findings": []}
     if req["task"] in ("door", "window", "candidate"):
         return {"analysis": "a", "decision": "confirm", "element_type": "wall" if req["task"] == "candidate" else "door",
                 "observed_evidence": ["two parallel lines", "both faces drawn"], "confidence": 0.95,

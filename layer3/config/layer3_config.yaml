@@ -22,6 +22,7 @@ model:
   max_image_side_px: 1280       # every image is downscaled to at most this side before sending
   structured_output: auto       # auto | json_schema | json_object | prompt_only
   probe_vision: false           # send a tiny test image during check_capabilities()
+  no_think: false               # append "/no_think" (Qwen3-style models skip their hidden reasoning: much faster)
   max_concurrent_requests: 1    # local servers usually serve one request at a time
   max_images_per_request: 3
 
@@ -29,11 +30,24 @@ mode: suggest                   # suggest | auto | manual   (suggestion only is 
 
 stages:
   overview: true
-  rooms: true
-  walls: true
-  doors: true
+  chunks: true                  # main inspection: the floor cut into square chunks (see "chunks")
+  rooms: false                  # older per-room inspection (large requests; neighbours visible in the crop)
+  walls: false                  # older per-wall strips
+  doors: true                   # separate door / window / geometric questions: only those no chunk asked
   windows: true
-  consistency: true             # deterministic cross-room checks (no model call)
+  consistency: true
+
+chunks:                         # one request per chunk answers its geometric questions + reports what else it sees
+  size_m: 5.0                   # side of a chunk's core, in drawing metres (fixed scale: symbols always look the same)
+  overlap_m: 0.8                # faded context drawn around the core; findings outside the core are dropped
+  px: 672                       # image side (672 = 24 x 28 px: whole vision-encoder patches, ~576 tokens per image)
+  images: [original, overlay]   # what is sent per chunk (add "reconstructed" for a third image)
+  grid_cells: 3                 # grid labels A1..C3 on the chunk images
+  skip_clean: true              # chunks with no geometric check and no uncertain element are not sent
+  max_chunks: 80
+  max_questions: 8              # numbered questions (Q1..) per chunk; the rest go to the separate stages
+  max_findings: 5               # free findings per chunk
+  max_output_tokens: 700        # short answers: the main lever on latency
 
 limits:                          # per floor plan; regions are inspected in priority order
   max_rooms: 40

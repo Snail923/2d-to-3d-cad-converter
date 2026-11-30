@@ -26,8 +26,8 @@ from ..corrections.correction_engine import CorrectionEngine
 from ..corrections.correction_executor import CorrectionExecutor
 from ..corrections.correction_history import CorrectionHistory
 from ..corrections.correction_validator import CorrectionValidator
-from ..inspection import (consistency_inspector, door_inspector, overview_inspector, room_inspector, wall_inspector,
-                          window_inspector)
+from ..inspection import (chunk_inspector, consistency_inspector, door_inspector, overview_inspector, room_inspector,
+                          wall_inspector, window_inspector)
 from ..inspection.base import InspectorContext
 from ..preprocessing.crop_generator import CropGenerator
 from ..preprocessing.discrepancy_detector import DiscrepancyDetector
@@ -129,6 +129,15 @@ class VerificationPipeline:
         crops = CropGenerator(view, cfg, Annotations(det.missing_lines, det.conflict_ids, det.uncertain_ids), img_dir)
         ctx = InspectorContext(view, cfg, self.client, mgr, fm, crops, self.catalog, regions, region_findings,
                                progress=self.progress)
+        self.live["context"] = ctx
+
+        def logged(t, rec):          # one line per request: where the time goes
+            u = rec.usage or {}
+            tok = (f" · {u.get('prompt_tokens')} in / {u.get('output_tokens')} out tokens"
+                   + (f" · {u['thinking_chars']} chars of hidden thinking" if u.get("thinking_chars") else "")) if u else ""
+            self._say(f"{t.inspection_id}: {rec.status}{' (cached)' if rec.cached else ''} in {rec.seconds:.1f} s{tok}"
+                      + (f" · {rec.errors[-1][:120]}" if rec.status != "completed" and rec.errors else ""))
+        mgr.on_record = logged
         counts = {}
         st = cfg["stages"]
         overview_cs = timed("render_overview", lambda: crops.render(crops.overview_spec()))
@@ -136,6 +145,8 @@ class VerificationPipeline:
         if vision_on:
             if st.get("overview"):
                 timed("stage_a_overview", lambda: overview_inspector.run(ctx))
+            if st.get("chunks"):
+                counts["chunks"] = (timed("stage_b_chunks", lambda: chunk_inspector.run(ctx)) or (0,))[0]
             if st.get("rooms"):
                 counts["rooms"] = (timed("stage_b_rooms", lambda: room_inspector.run(ctx)) or (0,))[0]
             if st.get("walls"):
@@ -207,6 +218,8 @@ class VerificationPipeline:
         live_walls = sum(1 for e in view.elements.values() if e.category == "wall" and e.live)
         rooms = sum(1 for e in view.elements.values() if e.category == "room" and e.live)
         summary = {
+            "chunks_total": len(ctx.chunks), "chunks_inspected": counts.get("chunks", 0),
+            "chunk_findings_dropped_outside_core": ctx.dropped_outside_core,
             "rooms_total": rooms, "rooms_inspected": counts.get("rooms", 0),
             "walls_total": live_walls, "wall_tiles_inspected": counts.get("wall_tiles", 0),
             "door_candidates": len(cat("door")), "window_candidates": len(cat("window")),
@@ -231,7 +244,7 @@ class VerificationPipeline:
             "units": view.units, "dxf_to_model": view.dxf_tf.to_list(), "bounds_model_m": list(view.bounds),
             "summary": summary, "discrepancy": det.summary(), "regions": [r.to_dict() for r in det.regions],
             "overview": overview_cs.to_dict() if overview_cs else None,
-            "vision_regions": ctx.vision_regions,
+            "vision_regions": ctx.vision_regions, "chunks": ctx.chunks,
             "findings": [f.to_dict() for f in F], "corrections": proposals,
             "inspections": [r.to_dict() for r in mgr.records], "inspection_summary": mgr.summary(),
             "client_stats": dict(getattr(self.client, "stats", {})),

@@ -34,6 +34,7 @@ class InspectionTask:
     schema_name: str
     extra_check: Callable[[dict], list[str]] | None = None
     context: dict = field(default_factory=dict)     # crop set, region ids, ... (not sent)
+    max_tokens: int | None = None                   # output-token cap of this request (None: model default)
 
 
 @dataclass
@@ -50,6 +51,7 @@ class InspectionRecord:
     answer: dict | None = None
     raw_text: str | None = None
     crop_ids: list = field(default_factory=list)
+    usage: dict | None = None          # prompt / output tokens, thinking characters (when the server reports them)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -70,12 +72,15 @@ class InspectionManager:
         self.unavailable: str | None = None
         self.stop_event = stop_event
         self.planned = 0                        # requests queued so far (progress display)
+        self.on_start: Callable[[InspectionTask], Any] | None = None     # live progress hooks (web panel / CLI)
+        self.on_record: Callable[[InspectionTask, InspectionRecord], Any] | None = None
 
     def _key(self, t: InspectionTask) -> str:
         h = hashlib.sha256()
         for part in (getattr(self.client, "model", None) or "", self.client.provider, t.prompt_name, t.prompt_version,
                      t.system, t.prompt, t.schema_name, json.dumps(t.schema, sort_keys=True), t.image_digest,
-                     str(self.cfg.get("model.temperature")), str(self.cfg.get("model.max_image_side_px"))):
+                     str(self.cfg.get("model.temperature")), str(self.cfg.get("model.max_image_side_px")),
+                     str(self.cfg.get("model.no_think"))):
             h.update(str(part).encode("utf-8"))
             h.update(b"\x00")
         return h.hexdigest()[:32]
@@ -115,7 +120,8 @@ class InspectionManager:
         if hasattr(self.client, "set_task"):      # test / oracle clients only (real adapters never see the context)
             self.client.set_task(t)
         try:
-            res = self.client.analyze_structured(t.images, t.prompt, t.schema, t.system, t.extra_check)
+            res = self.client.analyze_structured(t.images, t.prompt, t.schema, t.system, t.extra_check,
+                                                 max_tokens=t.max_tokens)
         except VisionUnavailable as e:
             self.unavailable = f"vision model unavailable: {e}"
             rec.status, rec.errors = "skipped", [self.unavailable]
@@ -127,6 +133,7 @@ class InspectionManager:
             return rec
         rec.seconds = round(time.perf_counter() - t0, 3)
         rec.attempts, rec.errors, rec.raw_text = res.attempts, list(res.errors), res.raw_text
+        rec.usage = res.usage
         if res.valid:
             rec.status, rec.answer = "completed", res.data
             self._cache_put(key, rec)
@@ -140,7 +147,9 @@ class InspectionManager:
         self.planned += len(tasks)
         if self.workers == 1 or len(tasks) <= 1:
             for t in tasks:
+                self._hook(self.on_start, t)
                 r = self.run_one(t)
+                self._hook(self.on_record, t, r)
                 out.append(r)
                 self.records.append(r)
                 if on_done:
@@ -148,11 +157,20 @@ class InspectionManager:
             return out
         with ThreadPoolExecutor(max_workers=self.workers) as ex:
             for t, r in zip(tasks, ex.map(self.run_one, tasks)):
+                self._hook(self.on_record, t, r)
                 out.append(r)
                 self.records.append(r)
                 if on_done:
                     on_done(t, r)
         return out
+
+    @staticmethod
+    def _hook(fn, *args) -> None:
+        if fn is not None:
+            try:
+                fn(*args)
+            except Exception:  # noqa: BLE001  (a display hook must never stop the run)
+                log.exception("progress hook failed")
 
     def summary(self) -> dict:
         by: dict[str, dict] = {}
