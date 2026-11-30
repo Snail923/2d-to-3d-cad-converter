@@ -74,6 +74,9 @@ class OpenAICompatibleClient(VisionModelClient):
         self.last_usage = {"prompt_tokens": u.get("prompt_tokens"), "output_tokens": u.get("completion_tokens"),
                            "thinking_chars": len(think)}
         content = msg.get("content")
+        self.last_finish = {"finish_reason": (data.get("choices") or [{}])[0].get("finish_reason"),
+                            "content_chars": len(content) if isinstance(content, str) else None,
+                            "thinking_chars": len(think), "thinking_tail": think[-300:]}
         if isinstance(content, list):  # some servers return content parts
             content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
         return content or ""
@@ -95,6 +98,7 @@ class LMStudioClient(OpenAICompatibleClient):
         models = [m for m in data.get("data", []) if m.get("type") != "embeddings"]
         caps.available_models = [m["id"] for m in models]
         vlms = [m for m in models if m.get("type") == "vlm"]
+        caps.vision_models = [m["id"] for m in vlms]
         chosen = None
         if self.model:
             chosen = next((m for m in models if m["id"] == self.model), None)

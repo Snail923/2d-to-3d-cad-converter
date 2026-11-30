@@ -8,7 +8,7 @@ const API = "/api/layer3/";
 const STORE = "cad2d3d.layer3";
 const SETTINGS_VERSION = 2;          // 2: chunks replace rooms / wall strips as the main inspection
 const DEFAULTS = { provider: "lmstudio", base_url: "http://localhost:1234", model: "", mode: "suggest",
-  chunk_size: 5, max_chunks: 30, skip_clean: true, no_think: false,
+  chunk_size: 5, max_chunks: 30, skip_clean: true, no_think: false, answer_tokens: 700,
   max_rooms: 3, max_wall_tiles: 6, max_door_candidates: 10, max_window_candidates: 10,
   overview: false, chunks: true, leftovers: true, rooms: false, walls: false,
   show: { error: true, possible_error: true, uncertain: true, not_reviewed: true, intentional: false } };
@@ -90,14 +90,34 @@ export class Layer3Panel {
       const c = await api("check", { model: { ...this.modelCfg(), model: "" } });
       this.models = c.available_models || [];
       if (!this.s.model && c.model) this.s.model = c.model;
-      this.msg = c.reachable ? `${c.available_models.length} model(s); ` + (c.model ? `vision model: ${c.model}` +
-        (c.vision === false ? " (NOT a vision model)" : c.vision === null ? " (vision not reported by the server)" : "") : "no vision model found")
-        + (c.errors.length ? " · " + c.errors.join("; ") : "")
-        : "cannot reach the model server: " + (c.errors[0] || "") + " — is it running?";
-      this.msgOk = c.usable;
+      const vm = c.vision_models;
+      const sel = this.s.model;
+      this.msg = !c.reachable ? "cannot reach the model server: " + (c.errors[0] || "") + " — is it running?"
+        : `${c.available_models.length} model(s)` + (vm ? `; vision (vlm) models: ${vm.join(", ") || "none"}` : "; the server does not say which models see images")
+          + (sel && vm && !vm.includes(sel) ? ` — ${sel} is NOT listed as a vision model: it cannot see the chunk images` : "")
+          + (c.errors.length ? " · " + c.errors.join("; ") : "");
+      this.msgOk = c.reachable && !(sel && vm && !vm.includes(sel));
       this.save();
     } catch (e) { this.msg = e.message; this.msgOk = false; }
     this.render();
+  }
+  async testModel() {
+    this.probe = { busy: true }; this.render();
+    try { this.probe = await api("probe", { model: this.modelCfg(), chunks: { max_output_tokens: +this.s.answer_tokens || 700 } }); }
+    catch (e) { this.probe = { errors: [e.message] }; }
+    this.render();
+  }
+  probeHtml() {
+    const c = this.probe;
+    if (c.busy) return `<p class="small muted">Testing the model (one tiny image)…</p>`;
+    const p = c.probe || {}, u = p.usage || {};
+    const yes = (v) => (v ? "<b class='ok'>yes</b>" : v === false ? "<b class='err'>no</b>" : "?");
+    return `<div class="l3card small"><b>Model test</b> · ${esc(c.model || "no model")}
+      <br>reachable ${yes(c.reachable)} · vision model ${yes(c.vision)} · sees the image ${yes(p.passed)} · valid JSON ${yes(p.json_ok)}
+      ${p.seconds != null ? `<br>${(+p.seconds).toFixed(1)} s · ${p.attempts} attempt(s)` : ""}${u.prompt_tokens != null ? ` · ${u.prompt_tokens} in / ${u.output_tokens} out tokens` : ""}${u.thinking_chars ? ` · ${u.thinking_chars} chars of hidden thinking` : ""}
+      ${(p.errors || []).concat(c.errors || []).length ? `<br><span class="err">${esc((p.errors || []).concat(c.errors || []).join(" · "))}</span>` : ""}
+      ${p.raw != null ? `<details><summary class="muted">its answer</summary><pre class="mono small">${esc(p.raw || "(empty)")}</pre></details>` : ""}
+      ${p.passed ? `<br><span class="ok">The model can do the chunk checks.</span>` : `<br>${c.vision === false ? "Pick a model whose type is <b>vlm</b> in LM Studio." : "Fix this before running chunks."}`}</div>`;
   }
   sig(run) { return JSON.stringify([run.fileName, run.method, run.corrections]); }
   async start() {
@@ -106,7 +126,7 @@ export class Layer3Panel {
     if (run.method === "compare") { alert("Choose which result to check (Approach 1 / Approach 2) first."); return; }
     const s = this.s;
     const cfg = { model: this.modelCfg(), mode: s.mode,
-      chunks: { size_m: +s.chunk_size, max_chunks: +s.max_chunks, skip_clean: !!s.skip_clean },
+      chunks: { size_m: +s.chunk_size, max_chunks: +s.max_chunks, skip_clean: !!s.skip_clean, max_output_tokens: +s.answer_tokens || 700 },
       limits: { max_rooms: +s.max_rooms, max_wall_tiles: +s.max_wall_tiles, max_door_candidates: +s.max_door_candidates,
         max_window_candidates: +s.max_window_candidates },
       stages: { overview: s.overview, chunks: s.chunks, rooms: s.rooms, walls: s.walls,
@@ -239,20 +259,25 @@ export class Layer3Panel {
     const validated = F.filter((f) => f.correction && f.correction.status === "validated");
     body.innerHTML = `
       <div class="aigrid small">
-        <label>model server <select data-s="provider">${["lmstudio", "ollama", "openai_compatible", "none"].map((p) =>
-          `<option value="${p}" ${s.provider === p ? "selected" : ""}>${{ lmstudio: "LM Studio", ollama: "Ollama", openai_compatible: "OpenAI-compatible", none: "none (geometry checks only)" }[p]}</option>`).join("")}</select></label>
-        ${s.provider === "none" ? "" : `<label>address <input data-s="base_url" type="text" spellcheck="false" value="${esc(s.base_url)}"></label>
+        <label>model server <select data-s="provider">${["lmstudio", "ollama", "openai_compatible", "selftest", "none"].map((p) =>
+          `<option value="${p}" ${s.provider === p ? "selected" : ""}>${{ lmstudio: "LM Studio", ollama: "Ollama", openai_compatible: "OpenAI-compatible", selftest: "self-test: scripted answers (no model)", none: "none (geometry checks only)" }[p]}</option>`).join("")}</select></label>
+        ${s.provider === "selftest" ? `<p class="small muted">Self-test: every question is answered "yes" by a script, so you can check that
+          findings become corrections, pass the checks and reach <i>Manual corrections</i> when you apply them. Nothing is judged.</p>` : ""}
+        ${s.provider === "none" || s.provider === "selftest" ? "" : `<label>address <input data-s="base_url" type="text" spellcheck="false" value="${esc(s.base_url)}"></label>
         <label>model <select data-s="model"><option value="">(the loaded vision model)</option>${[...new Set([s.model, ...this.models].filter(Boolean))].map((m) =>
           `<option ${m === s.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>`}
         <label>mode <select data-s="mode">${[["suggest", "suggest only (never changes the result)"], ["manual", "suggest, I approve"], ["auto", "apply strong corrections that pass the checks"]].map(([v, t]) =>
           `<option value="${v}" ${s.mode === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       </div>
-      ${s.provider === "none" ? "" : `<div class="row"><button class="btn small" data-do="models">Find models</button></div>`}
+      ${s.provider === "none" || s.provider === "selftest" ? "" : `<div class="row"><button class="btn small" data-do="models">Find models</button>
+        <button class="btn small" data-do="probe" title="One tiny image, a two-word JSON answer: does the model see images, answer JSON, how fast, is it cut off?">Test model</button></div>`}
+      ${this.probe ? this.probeHtml() : ""}
       ${this.msg ? `<div class="small ${this.msgOk ? "ok" : "err"}">${esc(this.msg)}</div>` : ""}
       <details class="l3limits"><summary class="small">what to check (limits per run)</summary>
         <div class="l3grid small">
           <label title="Side of a chunk's core in the drawing. Smaller: more detail, more requests">chunk size (m) <input data-s="chunk_size" type="number" min="2" max="20" step="0.5" value="${s.chunk_size}"></label>
           <label>max chunks <input data-s="max_chunks" type="number" min="0" max="500" value="${s.max_chunks}"></label>
+          <label title="Answer length limit per chunk. Reasoning ('thinking') models need more (e.g. 4000) or 'no hidden thinking'">max answer tokens <input data-s="answer_tokens" type="number" min="200" max="32000" step="100" value="${s.answer_tokens}"></label>
         </div>
         <div class="small">
           <label title="Chunks where the geometry checks found nothing and every element is certain are not sent"><input type="checkbox" data-b="skip_clean" ${s.skip_clean ? "checked" : ""}> skip chunks with nothing to check</label><br>
@@ -332,6 +357,7 @@ export class Layer3Panel {
     const on = (sel, ev, fn) => R.querySelectorAll(sel).forEach((e) => e.addEventListener(ev, fn));
     on('[data-do="ping"]', "click", () => this.ping());
     on('[data-do="models"]', "click", () => this.findModels());
+    on('[data-do="probe"]', "click", () => this.testModel());
     on('[data-do="start"]', "click", () => this.start());
     on('[data-do="stop"]', "click", () => this.stop());
     on('[data-do="apply"]', "click", () => this.approve([...this.checked]));

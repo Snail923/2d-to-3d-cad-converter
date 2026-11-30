@@ -39,6 +39,7 @@ class Capabilities:
     reachable: bool = False
     model: str | None = None
     available_models: list[str] = field(default_factory=list)
+    vision_models: list[str] | None = None     # models the server marks as vision models (None: it does not say)
     vision: bool | None = None                 # None: the server does not say
     vision_probe_passed: bool | None = None    # result of an actual test image, if probed
     structured_output: str = "prompt_only"     # json_schema | json_object | prompt_only
@@ -46,6 +47,7 @@ class Capabilities:
     server_version: str | None = None
     notes: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    probe: dict | None = None                  # details of the vision probe (answer, seconds, tokens, cut off?)
 
     @property
     def usable(self) -> bool:
@@ -130,6 +132,7 @@ class VisionModelClient:
         self.no_think = bool(self.cfg.get("no_think", False))
         self._tok_override: int | None = None
         self.last_usage: dict | None = None      # set by the adapters after each request
+        self.last_finish: dict | None = None     # finish reason, answer / thinking length of the last request
         self.max_side = int(self.cfg.get("max_image_side_px", 1280))
         self.detail = self.cfg.get("image_detail", "high")
         self.context_window = self.cfg.get("context_window")
@@ -173,13 +176,36 @@ class VisionModelClient:
         schema = {"type": "object", "properties": {"color": {"type": "string"}}, "required": ["color"]}
         try:
             r = self.analyze_structured([im], "What colour is the filled square in this image? "
-                                              'Answer as JSON: {"color": "<one word>"}.', schema)
+                                              'Answer as JSON: {"color": "<one word>"}.', schema,
+                                        max_tokens=max(self.max_tokens, 256))
             caps.vision_probe_passed = bool(r.valid and "red" in str(r.data.get("color", "")).lower())
+            caps.probe = {"passed": caps.vision_probe_passed, "json_ok": r.valid, "answer": r.data,
+                          "raw": (r.raw_text or "")[:600], "seconds": r.seconds, "attempts": r.attempts,
+                          "usage": r.usage, "errors": r.errors[:3]}
             if not caps.vision_probe_passed:
                 caps.notes.append(f"vision probe answered {r.data if r.valid else r.errors}")
         except (TransportError, VisionUnavailable) as e:
             caps.vision_probe_passed = False
             caps.errors.append(f"vision probe failed: {e}")
+
+    def explain_empty(self, raw: str | None) -> str | None:
+        """Why an answer held no JSON, in words a person can act on (from the server's finish information)."""
+        fin = self.last_finish or {}
+        self.last_finish = None
+        cut = fin.get("finish_reason") in ("length", "max_tokens")
+        think = fin.get("thinking_chars") or 0
+        empty = not (raw or "").strip()
+        if cut and (empty or think):
+            return (f"the answer was cut off at the {self.out_tokens()}-token limit"
+                    + (f" after {think} characters of hidden thinking" if think else "")
+                    + ": raise 'max answer tokens', or tick 'short answers: no hidden thinking', or use a non-reasoning model")
+        if cut:
+            return f"the answer was cut off at the {self.out_tokens()}-token limit: raise 'max answer tokens'"
+        if empty and think:
+            return f"the model wrote {think} characters of thinking but an empty answer"
+        if empty:
+            return "the model returned an empty answer (is it a vision model? images may be refused silently)"
+        return None
 
     def _require(self) -> Capabilities:
         caps = self.check_capabilities()
@@ -254,7 +280,10 @@ class VisionModelClient:
             try:
                 data = extract_json(raw)
             except ResponseParseError as e:
-                errors.append(f"attempt {attempts}: {e}")
+                why = self.explain_empty(raw)
+                errors.append(f"attempt {attempts}: {e}" + (f" — {why}" if why else ""))
+                if why and "cut off" in why:
+                    break        # the same token limit gives the same cut-off answer: no point asking again
                 history = [{"role": "assistant", "content": raw[:4000]},
                            {"role": "user", "content": "Your answer was not a valid JSON object. Reply again with "
                                                        "ONLY one JSON object that matches the schema. No prose."}]

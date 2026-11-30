@@ -27,6 +27,7 @@ class MockVisionClient(VisionModelClient):
         self.requests: list[dict] = []
         self.task = None
         self.usage: dict | None = None      # token usage to report for every request (tests)
+        self.finish: dict | None = None     # finish information to report (tests: cut-off answers)
 
     def set_task(self, task) -> None:
         """Called by the InspectionManager before each request (lets a responder see the task context)."""
@@ -48,8 +49,44 @@ class MockVisionClient(VisionModelClient):
                "max_tokens": self.out_tokens()}
         if self.usage is not None:
             self.last_usage = dict(self.usage)
+        if self.finish is not None:
+            self.last_finish = dict(self.finish)
         self.requests.append(req)
         if self.responder is None:
             return json.dumps({"status": "completed", "summary": "mock", "findings": [], "regions": []})
         out = self.responder(req)
         return out if isinstance(out, str) else json.dumps(out)
+
+
+def _kind_from_question(text: str) -> str:
+    t = text.upper()
+    for word, kind in (("WINDOW", "window"), ("DOOR", "door"), ("WALL", "wall"), ("OPENING", "window")):
+        if word in t:
+            return kind
+    return "other"
+
+
+def scripted_answer(req: dict) -> dict:
+    """Self-test answers: confirm every question, saying the element is what the question names. Not a model:
+    it exercises the whole path (chunk -> verdict -> correction -> validation -> application) on the user's drawing."""
+    import re
+    lines = re.findall(r"^(Q\d+):(.*)$", req["prompt"], re.M)
+    if req["task"] == "chunk":
+        return {"checks": [{"q": q, "answer": "confirm", "is": _kind_from_question(t), "confidence": 0.97,
+                            "seen": "self-test answer"} for q, t in lines], "findings": [],
+                "notes": "self-test: scripted answers, no model"}
+    if req["task"] in ("door", "window", "candidate"):
+        return {"analysis": "self-test", "decision": "confirm", "element_type": _kind_from_question(req["prompt"]),
+                "observed_evidence": ["self-test answer"], "confidence": 0.97, "requires_manual_review": False,
+                "explanation": "self-test: scripted answer, no model"}
+    if req["task"] is None:      # the vision probe
+        return {"color": "red"}
+    return {"status": "completed", "analysis": "self-test", "findings": [], "regions": []}
+
+
+class SelfTestClient(MockVisionClient):
+    """Provider "selftest": scripted answers so a person can check that corrections reach the model end to end."""
+    provider = "selftest"
+
+    def __init__(self, model_cfg: dict | None = None):
+        super().__init__({**(model_cfg or {}), "model": "self-test (no model)"}, responder=scripted_answer)

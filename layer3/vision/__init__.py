@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from .lm_studio_adapter import LMStudioClient, OpenAICompatibleClient
-from .mock_adapter import MockVisionClient
+from .mock_adapter import MockVisionClient, SelfTestClient
 from .ollama_adapter import OllamaClient
 from .vision_client import (Capabilities, NullClient, StructuredResult, TransportError, VisionModelClient,
                             VisionUnavailable)
 
 ADAPTERS = {"lmstudio": LMStudioClient, "openai_compatible": OpenAICompatibleClient, "ollama": OllamaClient,
-            "mock": MockVisionClient, "none": NullClient}
+            "mock": MockVisionClient, "selftest": SelfTestClient, "none": NullClient}
 
 
 def register_adapter(name: str, cls: type[VisionModelClient]) -> None:
@@ -24,6 +24,6 @@ def create_client(cfg) -> VisionModelClient:
     return ADAPTERS[prov](m)
 
 
-__all__ = ["ADAPTERS", "Capabilities", "LMStudioClient", "MockVisionClient", "NullClient", "OllamaClient",
+__all__ = ["ADAPTERS", "Capabilities", "LMStudioClient", "MockVisionClient", "NullClient", "SelfTestClient", "OllamaClient",
            "OpenAICompatibleClient", "StructuredResult", "TransportError", "VisionModelClient", "VisionUnavailable",
            "create_client", "register_adapter"]

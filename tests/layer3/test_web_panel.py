@@ -74,7 +74,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   await p.waitForFunction(() => /approach 1/.test(document.querySelector("#status").textContent), null, { timeout: 60000 });
   await p.click('#l3Panel [data-do="models"]');
   await p.waitForFunction(() => /model\(s\)|cannot reach/.test(document.querySelector("#l3Panel .l3body").innerText), null, { timeout: 20000 });
-  R.models = (await body()).match(/vision model: \S+/)?.[0] || await body();
+  R.models = (await body()).match(/\d+ model\(s\)[^\n]*/)?.[0] || await body();
   await p.click('#l3Panel [data-do="start"]');
   R.sawProgress = false;
   for (let i = 0; i < 240; i++) {
@@ -164,7 +164,7 @@ def test_layer3_panel_in_the_web_app(site):
     assert r.returncode == 0, r.stderr[-2000:]
     R = json.loads(r.stdout.strip().splitlines()[-1])
     assert R["disabledBeforeLoad"] is True                     # nothing to check before a drawing is loaded
-    assert R["models"] == "vision model: mock-vlm"
+    assert R["models"].startswith("1 model(s)"), R["models"]
     assert R["sawProgress"] and R["done"]
     assert R["rows"] > 0 and R["marks"] > 0 and R["validated"] > 0
     assert R["imgs"] == [True, True, True] and R["zoomed"] and R["highlighted"] == 1

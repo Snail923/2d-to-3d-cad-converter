@@ -23,6 +23,7 @@ class Stub:
         self.refuse_schema = False
         self.has_v0 = True
         self.ollama_caps = ["completion", "vision"]
+        self.completion = None       # a full message dict to return instead of an answer text
 
 
 def make_server(stub: Stub):
@@ -57,8 +58,11 @@ def make_server(stub: Stub):
             if self.path == "/v1/chat/completions":
                 if stub.refuse_schema and body.get("response_format", {}).get("type") == "json_schema":
                     return self._send(400, {"error": "response_format json_schema not supported"})
+                if stub.completion is not None:
+                    return self._send(200, stub.completion)
                 txt = stub.answers.pop(0) if stub.answers else '{"color": "red"}'
-                return self._send(200, {"choices": [{"message": {"content": txt}, "finish_reason": "stop"}]})
+                return self._send(200, {"choices": [{"message": {"content": txt}, "finish_reason": "stop"}],
+                                        "usage": {"prompt_tokens": 321, "completion_tokens": 7}})
             if self.path == "/api/show":
                 caps = stub.ollama_caps if "vl" in body["model"] else ["completion"]
                 return self._send(200, {"capabilities": caps, "model_info": {"qwen2.context_length": 32768}})
@@ -194,3 +198,27 @@ def test_mock_client_records_requests():
     r = m.analyze_structured([IMG, IMG], "TASK: door\nQ", SCHEMA)
     assert r.valid and m.requests[0]["task"] == "door"
     assert not MockVisionClient(reachable=False).check_capabilities().usable
+
+
+def test_cut_off_thinking_answer_is_explained_and_not_retried(stub):
+    stub.completion = {"choices": [{"message": {"content": "", "reasoning_content": "Let me look at the square... " * 80},
+                                    "finish_reason": "length"}], "usage": {"prompt_tokens": 900, "completion_tokens": 700}}
+    c = OpenAICompatibleClient(cfg(stub.url, model="qwen2.5-vl-7b"))
+    r = c.analyze_structured([IMG], "colour?", SCHEMA, max_tokens=700)
+    assert not r.valid and r.attempts == 1                      # same limit, same cut-off: not asked again
+    assert "cut off at the 700-token limit" in r.errors[0] and "hidden thinking" in r.errors[0]
+    assert r.usage["output_tokens"] == 700 and r.usage["thinking_chars"] > 1000
+
+
+def test_empty_answer_is_explained(stub):
+    stub.completion = {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]}
+    r = OpenAICompatibleClient(cfg(stub.url, model="qwen2.5-vl-7b", max_retries=0)).analyze_structured([IMG], "x", SCHEMA)
+    assert "empty answer" in r.errors[0]
+
+
+def test_lmstudio_lists_vision_models_and_probe_details(stub):
+    caps = LMStudioClient(cfg(stub.url, model="text-only", probe_vision=True)).check_capabilities()
+    assert caps.vision_models == ["qwen2.5-vl-7b"] and caps.vision is False and caps.probe is None   # no probe on a text model
+    caps = LMStudioClient(cfg(stub.url, probe_vision=True)).check_capabilities()
+    assert caps.probe["passed"] and caps.probe["json_ok"] and caps.probe["usage"]["prompt_tokens"] == 321
+    assert caps.probe["seconds"] >= 0 and caps.probe["raw"]

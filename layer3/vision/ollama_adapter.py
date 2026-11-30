@@ -103,6 +103,8 @@ class OllamaClient(VisionModelClient):
         msg = data.get("message") or {}
         self.last_usage = {"prompt_tokens": data.get("prompt_eval_count"), "output_tokens": data.get("eval_count"),
                            "thinking_chars": len(msg.get("thinking") or "")}
+        self.last_finish = {"finish_reason": data.get("done_reason"), "content_chars": len(msg.get("content") or ""),
+                            "thinking_chars": len(msg.get("thinking") or ""), "thinking_tail": (msg.get("thinking") or "")[-300:]}
         try:
             return data["message"]["content"] or ""
         except (KeyError, TypeError):

@@ -247,6 +247,15 @@ def handle(handler, method: str) -> bool:
             b = _body(handler)
             caps = create_client(Layer3Config(_config_overrides(b))).check_capabilities()
             return _json(handler, 200, caps.to_dict()) or True
+        if route == "probe" and method == "POST":
+            # "Test model": one tiny image, a two-word JSON answer: can it see, does it answer JSON, how long, cut off?
+            from .config import Layer3Config
+            from .vision import create_client
+            b = _body(handler)
+            ov = _config_overrides(b)
+            ov.setdefault("model", {})["probe_vision"] = True
+            caps = create_client(Layer3Config(ov)).check_capabilities()
+            return _json(handler, 200, caps.to_dict()) or True
         if route == "start" and method == "POST":
             b = _body(handler)
             if not b.get("dxf_b64"):
