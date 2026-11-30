@@ -111,7 +111,12 @@ python -m layer3 run plan.dxf -o out/                # -> out/plan.layer3/report
 python -m layer3 run plan.dxf -o out/ --method sympoint --mode auto
 ```
 
-The resulting `*.corrected.corrections.json` can be loaded in the web app (*2D review* → **Upload corrections**).
+**In the web app:** start it with `python -m sympoint_converter web` and use the **Layer 3 · vision check** panel
+(right side): choose LM Studio / Ollama and the model, **Check** the current result (approach 1 or 2), watch the
+findings appear as numbered boxes on the 2D drawing, open one to see the three images the model got and its answer,
+and **Apply** validated corrections (they are loaded as corrections and re-run). The panel needs the local server;
+on GitHub Pages it explains how to start it. From the command line, the resulting `*.corrected.corrections.json`
+can be loaded with *2D review* → **Load corrections**.
 Setup, architecture, benchmark and limitations: [docs/LAYER3.md](docs/LAYER3.md).
 
 ### Enable the GitHub Pages site (one-time)

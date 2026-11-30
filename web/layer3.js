@@ -1,0 +1,299 @@
+/* Layer 3 panel: verification of the current result by a LOCAL vision model, through the local API of
+   `python -m sympoint_converter web` (layer3/web_api.py). The page sends the drawing, the method and its current
+   corrections; the server re-runs the same pipeline in CPython, runs Layer 3 and streams its findings. Approved
+   corrections come back as a complete corrections file that this page loads and re-runs itself.
+   On a plain static server (GitHub Pages, http.server) the API is missing and the panel says how to start it. */
+
+const API = "/api/layer3/";
+const STORE = "cad2d3d.layer3";
+const DEFAULTS = { provider: "lmstudio", base_url: "http://localhost:1234", model: "", mode: "suggest",
+  max_rooms: 3, max_wall_tiles: 6, max_door_candidates: 10, max_window_candidates: 10,
+  overview: true, rooms: true, walls: true, doors: true, windows: true, consistency: true,
+  show: { error: true, possible_error: true, uncertain: true, not_reviewed: true, intentional: false } };
+const VERDICT_COLOUR = { error: "#d32f2f", possible_error: "#ef6c00", uncertain: "#c9a400", not_reviewed: "#7e57c2",
+  intentional: "#2e7d32" };
+const PORT_OF = { lmstudio: "http://localhost:1234", ollama: "http://localhost:11434", openai_compatible: "http://localhost:8080" };
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function b64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function api(path, body) {
+  const r = await fetch(API + path, body === undefined ? { cache: "no-store" }
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let j = null;
+  try { j = await r.json(); } catch { /* not JSON: no API here */ }
+  if (!r.ok || j === null) {
+    const e = new Error((j && j.error) || `the server answered ${r.status}`);
+    e.status = r.status; e.job = j && j.job;
+    throw e;
+  }
+  return j;
+}
+
+export class Layer3Panel {
+  constructor(app) {
+    this.app = app;                    // { root, getRun, world, zoomTo, select, applyCorrections, setStatus }
+    this.s = { ...DEFAULTS };
+    try { const st = JSON.parse(localStorage.getItem(STORE) || "{}"); Object.assign(this.s, st.settings || {}); this.lastJob = st.job || null; }
+    catch { /* private mode */ }
+    this.s.show = { ...DEFAULTS.show, ...(this.s.show || {}) };
+    this.available = null; this.problem = null;
+    this.job = null; this.st = null; this.logNext = 0; this.log = []; this.models = [];
+    this.current = null; this.signature = null; this.checked = new Set(); this.busy = false;
+    this.render();
+    this.ping();
+  }
+  save() { try { localStorage.setItem(STORE, JSON.stringify({ settings: this.s, job: this.job || this.lastJob })); } catch { /* private mode */ } }
+
+  // ---------------------------------------------------------------- server
+  async ping() {
+    try {
+      const p = await api("ping");
+      this.available = p.ok; this.problem = p.problem;
+    } catch { this.available = false; this.problem = null; }
+    if (this.available && this.lastJob && !this.job) {        // a run from before a page refresh
+      try { this.job = this.lastJob; this.signature = null; await this.poll(true); } catch { this.job = null; }
+    }
+    this.render();
+  }
+  modelCfg() {
+    const s = this.s;
+    return { provider: s.provider, base_url: s.base_url, model: s.model };
+  }
+  async findModels() {
+    this.msg = "asking the model server…"; this.render();
+    try {
+      const c = await api("check", { model: { ...this.modelCfg(), model: "" } });
+      this.models = c.available_models || [];
+      if (!this.s.model && c.model) this.s.model = c.model;
+      this.msg = c.reachable ? `${c.available_models.length} model(s); ` + (c.model ? `vision model: ${c.model}` +
+        (c.vision === false ? " (NOT a vision model)" : c.vision === null ? " (vision not reported by the server)" : "") : "no vision model found")
+        + (c.errors.length ? " · " + c.errors.join("; ") : "")
+        : "cannot reach the model server: " + (c.errors[0] || "") + " — is it running?";
+      this.msgOk = c.usable;
+      this.save();
+    } catch (e) { this.msg = e.message; this.msgOk = false; }
+    this.render();
+  }
+  sig(run) { return JSON.stringify([run.fileName, run.method, run.corrections]); }
+  async start() {
+    const run = this.app.getRun();
+    if (!run.fileBytes || !run.method) { alert("Load a drawing first."); return; }
+    if (run.method === "compare") { alert("Choose which result to check (Approach 1 / Approach 2) first."); return; }
+    const s = this.s;
+    const cfg = { model: this.modelCfg(), mode: s.mode,
+      limits: { max_rooms: +s.max_rooms, max_wall_tiles: +s.max_wall_tiles, max_door_candidates: +s.max_door_candidates,
+        max_window_candidates: +s.max_window_candidates },
+      stages: { overview: s.overview, rooms: s.rooms, walls: s.walls, doors: s.doors, windows: s.windows, consistency: s.consistency } };
+    this.busy = true; this.render();
+    try {
+      const j = await api("start", { file_name: run.fileName, dxf_b64: b64(run.fileBytes), method: run.method,
+        corrections: run.corrections, sympoint: run.sympoint, config: cfg });
+      this.job = j.job; this.signature = this.sig(run); this.st = null; this.log = []; this.logNext = 0;
+      this.checked = new Set(); this.current = null; this.save();
+      this.timer = setInterval(() => this.poll().catch(() => {}), 1200);
+      await this.poll();
+    } catch (e) {
+      if (e.status === 409 && e.job) { this.job = e.job; this.timer = setInterval(() => this.poll().catch(() => {}), 1200); }
+      else alert("Layer 3 could not start: " + e.message);
+    } finally { this.busy = false; this.render(); }
+  }
+  async poll(once = false) {
+    if (!this.job) return;
+    const st = await api(`status?job=${this.job}&log=${this.logNext}`);
+    this.st = st; this.log.push(...st.log); this.logNext = st.log_next;
+    if (["done", "failed"].includes(st.state) || once) {
+      clearInterval(this.timer); this.timer = null;
+      if (st.state === "done" && st.applied && !once) this.app.setStatus(`Layer 3 applied ${st.applied} correction(s) on its copy: press “Load result” in the Layer 3 panel`);
+    }
+    this.render(); this.drawMarkers();
+  }
+  async stop() { if (this.job) { try { await api("stop", { job: this.job }); } catch (e) { alert(e.message); } } }
+  stale() {
+    const run = this.app.getRun();
+    return !this.signature || this.signature !== this.sig(run);
+  }
+  async approve(ids) {
+    if (!ids.length) return;
+    if (this.stale()) { alert("The drawing, method or corrections changed since this check: run the check again before applying."); return; }
+    this.busy = true; this.msg = `validating and applying ${ids.length} correction(s) on the server…`; this.msgOk = true; this.render();
+    try {
+      const r = await api("approve", { job: this.job, ids });
+      const ok = r.results.filter((x) => x.status === "applied").length;
+      const bad = r.results.filter((x) => x.status !== "applied");
+      this.msg = `${ok} applied` + (bad.length ? `, ${bad.length} refused: ` + bad.map((x) => `${x.correction_id} (${x.reason || x.status})`).join("; ") : "");
+      this.msgOk = !bad.length;
+      if (ok) await this.loadCorrections(r.corrections);
+      await this.poll(true);
+    } catch (e) { this.msg = "apply failed: " + e.message; this.msgOk = false; }
+    finally { this.busy = false; this.render(); }
+  }
+  async loadCorrections(c) {
+    await this.app.applyCorrections(c);
+    this.signature = this.sig(this.app.getRun());       // the page now shows exactly the checked result + the fixes
+    this.checked = new Set();
+  }
+
+  // ---------------------------------------------------------------- 2D markers
+  visible(f) { return this.s.show[f.verdict] !== false; }
+  drawMarkers() {
+    const world = this.app.world();
+    if (!world) return;
+    const old = world.querySelector("#l3marks");
+    if (old) old.remove();
+    if (!this.st || !this.st.findings) return;
+    const NS = "http://www.w3.org/2000/svg";
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("id", "l3marks");
+    this.st.findings.forEach((f, k) => {
+      if (!f.bbox || !this.visible(f)) return;
+      const [x0, y0, x1, y1] = f.bbox;
+      const r = document.createElementNS(NS, "rect");
+      Object.entries({ x: x0, y: -y1, width: x1 - x0, height: y1 - y0, class: "l3mark" + (this.current === f.id ? " on" : ""),
+        stroke: VERDICT_COLOUR[f.verdict] || "#555", "data-f": f.id }).forEach(([a, v]) => r.setAttribute(a, v));
+      const t = document.createElementNS(NS, "text");
+      Object.entries({ x: x0, y: -y1 - 0.08, class: "l3num", fill: VERDICT_COLOUR[f.verdict] || "#555", "data-f": f.id })
+        .forEach(([a, v]) => t.setAttribute(a, v));
+      t.textContent = String(k + 1);
+      r.addEventListener("click", (ev) => { ev.stopPropagation(); this.show(f.id, false); });
+      t.addEventListener("click", (ev) => { ev.stopPropagation(); this.show(f.id, false); });
+      g.appendChild(r); g.appendChild(t);
+    });
+    world.appendChild(g);
+  }
+  show(id, zoom = true) {
+    const f = this.st && this.st.findings.find((x) => x.id === id);
+    if (!f) return;
+    this.current = id;
+    if (zoom && f.bbox) this.app.zoomTo(f.bbox);
+    const sel = f.elements.find((e) => this.app.has(e));
+    if (sel) this.app.select(sel);
+    this.render(); this.drawMarkers();
+    const card = this.app.root.querySelector(".l3card");
+    if (card) card.scrollIntoView({ block: "nearest" });
+  }
+
+  // ---------------------------------------------------------------- panel
+  render() {
+    const R = this.app.root, s = this.s, st = this.st;
+    const body = R.querySelector(".l3body");
+    const badge = R.querySelector(".l3badge");
+    if (badge) badge.textContent = st && st.findings ? st.findings.filter((f) => f.verdict !== "intentional").length : "–";
+    if (this.available === null) { body.innerHTML = "<p class='small muted'>Looking for the Layer 3 service…</p>"; return; }
+    if (!this.available) {
+      body.innerHTML = this.problem ? `<p class="small err">${esc(this.problem)}</p>`
+        : `<p class="small muted">Layer 3 runs on your computer, next to this page. Start the page with
+          <code>python -m sympoint_converter web</code> (after <code>pip install -r requirements-layer3.txt</code>)
+          to use it. A local vision model (LM Studio or Ollama) does the checking.</p>
+          <div class="row"><button class="btn small" data-do="ping">Check again</button></div>`;
+      this.bind(); return;
+    }
+    const running = st && ["queued", "layer2", "running"].includes(st.state);
+    const rq = st && st.requests;
+    const pct = rq && rq.planned ? Math.round(100 * rq.done / rq.planned) : (st && st.state === "done" ? 100 : 0);
+    const run = this.app.getRun(), stale = st && st.state === "done" && this.stale();
+    const F = (st && st.findings) || [];
+    const shown = F.map((f, k) => [f, k]).filter(([f]) => this.visible(f));
+    const counts = {};
+    for (const f of F) counts[f.verdict] = (counts[f.verdict] || 0) + 1;
+    const cur = F.find((f) => f.id === this.current);
+    const validated = F.filter((f) => f.correction && f.correction.status === "validated");
+    body.innerHTML = `
+      <div class="aigrid small">
+        <label>model server <select data-s="provider">${["lmstudio", "ollama", "openai_compatible", "none"].map((p) =>
+          `<option value="${p}" ${s.provider === p ? "selected" : ""}>${{ lmstudio: "LM Studio", ollama: "Ollama", openai_compatible: "OpenAI-compatible", none: "none (geometry checks only)" }[p]}</option>`).join("")}</select></label>
+        ${s.provider === "none" ? "" : `<label>address <input data-s="base_url" type="text" spellcheck="false" value="${esc(s.base_url)}"></label>
+        <label>model <select data-s="model"><option value="">(the loaded vision model)</option>${[...new Set([s.model, ...this.models].filter(Boolean))].map((m) =>
+          `<option ${m === s.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>`}
+        <label>mode <select data-s="mode">${[["suggest", "suggest only (never changes the result)"], ["manual", "suggest, I approve"], ["auto", "apply strong, validated corrections"]].map(([v, t]) =>
+          `<option value="${v}" ${s.mode === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      </div>
+      ${s.provider === "none" ? "" : `<div class="row"><button class="btn small" data-do="models">Find models</button></div>`}
+      ${this.msg ? `<div class="small ${this.msgOk ? "ok" : "err"}">${esc(this.msg)}</div>` : ""}
+      <details class="l3limits"><summary class="small">what to check (limits per run)</summary>
+        <div class="l3grid small">
+          <label>rooms <input data-s="max_rooms" type="number" min="0" max="200" value="${s.max_rooms}"></label>
+          <label>wall strips <input data-s="max_wall_tiles" type="number" min="0" max="500" value="${s.max_wall_tiles}"></label>
+          <label>door candidates <input data-s="max_door_candidates" type="number" min="0" max="300" value="${s.max_door_candidates}"></label>
+          <label>window candidates <input data-s="max_window_candidates" type="number" min="0" max="300" value="${s.max_window_candidates}"></label>
+        </div>
+        <div class="small">${[["overview", "overview"], ["rooms", "rooms"], ["walls", "walls"], ["doors", "doors"], ["windows", "windows"], ["consistency", "other geometric checks"]].map(([k, t]) =>
+          `<label><input type="checkbox" data-b="${k}" ${s[k] ? "checked" : ""}> ${t}</label>`).join(" ")}</div>
+        <p class="small muted">Each check is one request to the model (seconds to a minute each on a local GPU). Start small.</p>
+      </details>
+      <div class="row"><button class="btn primary" data-do="start" ${running || this.busy || !run.fileBytes ? "disabled" : ""}>Check ${run.method === "sympoint" ? "approach 2" : "approach 1"} result</button>
+        <button class="btn" data-do="stop" ${running ? "" : "disabled"}>Stop</button>
+        ${st && st.report_url ? `<a class="btn small" href="${esc(st.report_url)}" target="_blank" rel="noopener">Full report</a>` : ""}</div>
+      ${st ? `<div class="small">${esc(st.state === "done" ? `Done in ${st.elapsed_s} s${st.vision_used ? ` · model ${st.model}` : " · no model used: geometry checks only"}`
+        : st.state === "failed" ? "Failed: " + (st.error || "") : `${st.stage || st.state}… ${st.elapsed_s} s`)}
+        ${rq ? ` · requests ${rq.done}/${rq.planned}${rq.cached ? ` (${rq.cached} cached)` : ""}${rq.invalid ? ` · ${rq.invalid} invalid` : ""}${rq.failed ? ` · ${rq.failed} failed` : ""}${rq.skipped ? ` · ${rq.skipped} skipped` : ""}` : ""}</div>
+        <div class="l3bar"><i style="width:${pct}%"></i></div>
+        <details class="l3log"><summary class="small muted">log</summary><pre class="mono small">${esc(this.log.slice(-60).join("\n"))}</pre></details>` : ""}
+      ${stale ? `<p class="small err">The drawing, method or corrections changed since this check: its findings may not match any more. Run it again before applying.</p>` : ""}
+      ${st && st.state === "done" && st.applied ? `<div class="row"><button class="btn primary small" data-do="loadauto" ${stale ? "disabled" : ""}>Load result (${st.applied} correction(s) applied by Layer 3)</button></div>` : ""}
+      ${F.length ? `<div class="l3filter small">${Object.keys(VERDICT_COLOUR).map((v) =>
+        `<label style="color:${VERDICT_COLOUR[v]}"><input type="checkbox" data-v="${v}" ${s.show[v] !== false ? "checked" : ""}> ${v.replace("_", " ")} (${counts[v] || 0})</label>`).join(" ")}</div>` : ""}
+      ${cur ? this.card(cur, F.indexOf(cur) + 1, stale) : ""}
+      ${validated.length ? `<div class="row"><button class="btn primary small" data-do="apply" ${this.busy || stale || !this.checked.size ? "disabled" : ""}>Apply ${this.checked.size} selected</button>
+        <button class="btn small" data-do="all">select all ${validated.length} validated</button></div>` : ""}
+      <div class="l3list">${shown.map(([f, k]) => this.row(f, k + 1)).join("") || (st && st.state === "done" ? "<p class='small muted'>No findings to show.</p>" : "")}</div>`;
+    this.bind();
+  }
+  row(f, n) {
+    const c = f.correction;
+    const box = c && c.status === "validated" ? `<input type="checkbox" data-ap="${esc(c.id)}" ${this.checked.has(c.id) ? "checked" : ""} title="select to apply">` : "";
+    return `<div class="l3row ${this.current === f.id ? "on" : ""}" data-f="${esc(f.id)}">
+      <span class="l3n" style="background:${VERDICT_COLOUR[f.verdict] || "#555"}">${n}</span>
+      <span class="l3t"><b>${esc(f.issue.replace(/_/g, " "))}</b> <span class="muted">${esc(f.category)} · ${esc(f.stage)}</span><br>
+      <span class="small">${esc(f.description.slice(0, 110))}${f.description.length > 110 ? "…" : ""}</span>
+      ${c ? `<br><span class="small">${box} ${esc(c.operation)} <span class="l3st st-${esc(c.status)}">${esc(c.status)}</span>${c.combined != null ? ` · ${(+c.combined).toFixed(2)}` : ""}</span>` : ""}</span>
+      <span class="small mono">${f.confidence != null ? (+f.confidence).toFixed(2) : "–"}</span></div>`;
+  }
+  card(f, n, stale) {
+    const c = f.correction, im = f.images || {};
+    const imgs = ["original", "reconstructed", "overlay"].filter((k) => im[k]).map((k) =>
+      `<figure><a href="${esc(im[k])}" target="_blank" rel="noopener"><img src="${esc(im[k])}" alt="${k}"></a><figcaption>${k}</figcaption></figure>`).join("");
+    const li = (xs) => xs.filter(Boolean).slice(0, 6).map((x) => `<li>${esc(x)}</li>`).join("");
+    return `<div class="l3card"><div><span class="l3n" style="background:${VERDICT_COLOUR[f.verdict] || "#555"}">${n}</span>
+        <b>${esc(f.issue.replace(/_/g, " "))}</b> · <span style="color:${VERDICT_COLOUR[f.verdict]}">${esc(f.verdict.replace("_", " "))}</span>
+        <span class="muted small">${esc(f.origin)}</span></div>
+      <p class="small">${esc(f.description)}</p>
+      ${imgs ? `<div class="l3imgs">${imgs}</div>` : ""}
+      ${f.decision ? `<p class="small">Model: <b>${esc(f.decision)}</b> — it is <b>${esc(f.element_type || "?")}</b> (confidence ${(+f.confidence).toFixed(2)})</p>` : ""}
+      ${f.model_evidence.length ? `<div class="small"><b>What the model saw</b><ul>${li(f.model_evidence)}</ul></div>` : ""}
+      ${f.cad_evidence.length ? `<div class="small"><b>CAD evidence</b><ul>${li(f.cad_evidence)}</ul></div>` : ""}
+      <p class="small muted">elements ${esc(f.elements.join(", ") || "—")} · DXF handles ${esc(f.handles.join(", ") || "—")} · DXF (${esc(f.dxf.join(", "))}) ${esc(f.precision || "")}</p>
+      ${c ? `<p class="small"><b>Correction:</b> ${esc(c.operation)} ${esc(c.targets.join(", "))} · <span class="l3st st-${esc(c.status)}">${esc(c.status)}</span>
+          · ${esc(c.band || "")} ${c.combined != null ? (+c.combined).toFixed(2) : ""} · geometry ${esc(c.geometry)}${c.reason ? `<br><span class="muted">${esc(c.reason)}</span>` : ""}</p>
+        ${c.status === "validated" ? `<div class="row"><button class="btn primary small" data-do="one" data-id="${esc(c.id)}" ${stale || this.busy ? "disabled" : ""}>Apply this correction</button></div>` : ""}`
+      : (f.proposed_operation && !["NONE", "CONFIRM"].includes(f.proposed_operation) ? `<p class="small muted">Model suggestion: ${esc(f.proposed_operation)} (no exact geometry: review by hand)</p>` : "")}
+      ${f.explanation ? `<details><summary class="small muted">explanation</summary><pre class="mono small">${esc(f.explanation)}</pre></details>` : ""}</div>`;
+  }
+  bind() {
+    const R = this.app.root;
+    const on = (sel, ev, fn) => R.querySelectorAll(sel).forEach((e) => e.addEventListener(ev, fn));
+    on('[data-do="ping"]', "click", () => this.ping());
+    on('[data-do="models"]', "click", () => this.findModels());
+    on('[data-do="start"]', "click", () => this.start());
+    on('[data-do="stop"]', "click", () => this.stop());
+    on('[data-do="apply"]', "click", () => this.approve([...this.checked]));
+    on('[data-do="one"]', "click", (ev) => this.approve([ev.currentTarget.dataset.id]));
+    on('[data-do="all"]', "click", () => { for (const f of this.st.findings) if (f.correction && f.correction.status === "validated") this.checked.add(f.correction.id); this.render(); });
+    on('[data-do="loadauto"]', "click", async () => { if (this.st.corrections_full) { await this.loadCorrections(this.st.corrections_full); this.render(); } });
+    on("[data-s]", "change", (ev) => {
+      const k = ev.currentTarget.dataset.s, v = ev.currentTarget.value;
+      if (k === "provider" && PORT_OF[v] && Object.values(PORT_OF).includes(this.s.base_url)) this.s.base_url = PORT_OF[v];
+      if (k === "provider") { this.models = []; this.s.model = ""; this.msg = ""; }
+      this.s[k] = v; this.save(); this.render();
+    });
+    on("[data-b]", "change", (ev) => { this.s[ev.currentTarget.dataset.b] = ev.currentTarget.checked; this.save(); });
+    on("[data-v]", "change", (ev) => { this.s.show[ev.currentTarget.dataset.v] = ev.currentTarget.checked; this.save(); this.render(); this.drawMarkers(); });
+    on("[data-ap]", "click", (ev) => ev.stopPropagation());
+    on("[data-ap]", "change", (ev) => { const id = ev.currentTarget.dataset.ap; if (ev.currentTarget.checked) this.checked.add(id); else this.checked.delete(id); this.render(); });
+    on(".l3row", "click", (ev) => this.show(ev.currentTarget.dataset.f));
+  }
+}

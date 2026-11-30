@@ -45,7 +45,7 @@ layer3/core/layer2_adapter.PlanView  (read-only: elements, status, evidence, sou
 * **The browser room check** (`web/validator.js`, key **C** in the 3D editor) stays as it is. Layer 3
   reuses its drawing conventions: the symbol catalog takes its descriptions from
   `web/validation_guideline.md` and its reference images from `web/validation_examples.json`, so they are
-  written once. Layer 3's output can be loaded into the web app with **Upload corrections**.
+  written once. Layer 3's output can be loaded into the web app with **Load corrections**.
 
 ## 2. Hierarchical inspection
 
@@ -316,8 +316,37 @@ Outputs in `out/<drawing>.layer3/`: `report.html` (summary, overview, every find
 evidence, confidence, proposed correction and validation status, approval checkboxes), `report.json`
 (everything, incl. the frames and every model request / answer), `images/`, `correction_history.jsonl`,
 `layer3.corrections.json` (only Layer 3's changes) and `<drawing>.corrected.corrections.json` (your
-corrections + Layer 3's: use it with `--corrections`, or in the web app: *2D review* → **Upload corrections**,
+corrections + Layer 3's: use it with `--corrections`, or in the web app: *2D review* → **Load corrections**,
 which re-runs with it).
+
+### In the web app (live)
+
+```bash
+pip install -r requirements-layer3.txt
+python -m sympoint_converter web            # add --no-gpu if you only use approach 1
+```
+
+1. Start your model server (LM Studio: load a vision model, *Developer* → *Start server*; Ollama: `ollama serve`).
+   CORS is **not** needed: the page talks to its own local server, which calls the model.
+2. Load a drawing and choose the method as usual.
+3. In the **Layer 3 · vision check** panel (right side): model server, address, **Find models**, mode
+   (*suggest only*, *suggest, I approve*, *apply strong, validated corrections*). Keep the limits small for a first
+   try (*what to check*: 3 rooms, 6 wall strips, 10 door / 10 window candidates).
+4. **Check approach 1 / 2 result.** The page sends the drawing, the method and its current corrections; the server
+   re-runs the same pipeline and runs Layer 3. Progress (stage, requests done / planned, log) and the findings appear
+   while it runs; **Stop** ends it with what has been found so far.
+5. Findings are numbered boxes on the 2D drawing (red error, orange possible error, yellow uncertain, violet not
+   reviewed by a model, green dismissed). Click one (box or list row): the view zooms to it, the elements and their DXF
+   lines are highlighted, and the card shows the three images the model got, its answer and observations, the CAD
+   evidence and the proposed correction with its validation.
+6. **Apply this correction** / tick several and **Apply selected**: the server validates and trial-applies them
+   (same checks as `layer3 approve`) and returns the complete corrections; the page loads them and re-runs. Undo with
+   *Undo last* in *Manual corrections*. In auto mode, **Load result** loads what Layer 3 applied.
+7. If you change the drawing, the method or the corrections after a check, the panel says so and refuses to apply
+   its (now possibly outdated) corrections until you check again. **Full report** opens the HTML report of the run.
+
+The API (`layer3/web_api.py`, under `/api/layer3/` on 127.0.0.1 only) is optional: without `requirements-layer3.txt`
+or on a static server (GitHub Pages) the panel explains what is missing and the rest of the app is unchanged.
 
 Python:
 
@@ -418,7 +447,8 @@ schema validation, catalog / prompts / config, every adapter against a local stu
 Ollama protocols, structured-output fallback, retries, unreachable endpoint, model without vision, probe),
 rendering and wall-tile coverage, discrepancy detection on injected faults, correction validation, execution,
 rollback and trial rollback, full pipeline in suggest / auto / manual modes, failure isolation, unreachable
-model → deterministic partial report, cache, approach 2. `test_local_model_integration.py` runs against your
+model → deterministic partial report, cache, approach 2, and the web panel in the real app in headless Chromium
+(`test_web_panel.py`: run, live progress, boxes, crops, approve → corrections + re-run, stale-check guard). `test_local_model_integration.py` runs against your
 configured model with `LAYER3_INTEGRATION=1`.
 
 ## 10. Known limitations
@@ -437,7 +467,8 @@ configured model with `LAYER3_INTEGRATION=1`.
 * The confidence bands are provisional; the calibration log must be collected on real drawings.
 * Local models differ a lot in how well they read line drawings; small models may need `max_image_side_px`
   lowered and fewer images per request.
-* The web app does not yet show Layer 3's findings in its own panels; its corrections file is the bridge.
+* The web panel needs the local server (`python -m sympoint_converter web`); one Layer 3 run at a time.
+  Runs are kept in a temporary folder (`LAYER3_WEB_DIR`) until the server is restarted.
 
 ## 11. Recommended next steps
 
@@ -445,6 +476,6 @@ configured model with `LAYER3_INTEGRATION=1`.
    compare with the oracle and deterministic tables, and tune prompts (versioned in `layer3/prompts/`).
 2. Collect `calibration_log.jsonl` over real drawings with manual review, and fit the confidence bands.
 3. Add real drawings with verified reference JSON to the benchmark (the runner picks up any `*.reference.json`).
-4. Show Layer 3 findings in the web app (2D review layer + approval list) through a local endpoint of
-   `python -m sympoint_converter web`, replacing the browser-only room check's direct 3D edits by validated corrections.
+4. Merge the browser-only room check (key C in the 3D editor) into the Layer 3 panel, so its direct 3D edits go
+   through the same validated corrections.
 5. More deterministic candidates: single-line wall gaps, sliding-door symbols, window symbols drawn as blocks.

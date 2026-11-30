@@ -59,7 +59,7 @@ class InspectionRecord:
 
 
 class InspectionManager:
-    def __init__(self, client, cfg, cache_dir: str | None = None):
+    def __init__(self, client, cfg, cache_dir: str | None = None, stop_event=None):
         self.client = client
         self.cfg = cfg
         self.cache_dir = cache_dir if cfg.get("cache.enabled", True) else None
@@ -68,6 +68,8 @@ class InspectionManager:
         self.records: list[InspectionRecord] = []
         self.workers = max(1, int(cfg.get("model.max_concurrent_requests", 1)))
         self.unavailable: str | None = None
+        self.stop_event = stop_event
+        self.planned = 0                        # requests queued so far (progress display)
 
     def _key(self, t: InspectionTask) -> str:
         h = hashlib.sha256()
@@ -99,6 +101,9 @@ class InspectionManager:
                                crop_ids=list(t.context.get("crop_ids", [])))
         if self.unavailable:
             rec.status, rec.errors = "skipped", [self.unavailable]
+            return rec
+        if self.stop_event is not None and self.stop_event.is_set():
+            rec.status, rec.errors = "skipped", ["stopped by the user"]
             return rec
         key = self._key(t)
         hit = self._cache_get(key)
@@ -132,6 +137,7 @@ class InspectionManager:
     def run_many(self, tasks: list[InspectionTask], on_done: Callable[[InspectionTask, InspectionRecord], Any] | None = None
                  ) -> list[InspectionRecord]:
         out: list[InspectionRecord] = []
+        self.planned += len(tasks)
         if self.workers == 1 or len(tasks) <= 1:
             for t in tasks:
                 r = self.run_one(t)

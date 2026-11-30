@@ -72,6 +72,9 @@ class VerificationPipeline:
         self.client = client if client is not None else create_client(self.cfg)
         self.catalog = catalog or SymbolCatalog(self.cfg.get("symbols.extra_dirs") or [])
         self.progress = progress
+        import threading
+        self.stop_event = threading.Event()      # set() stops sending requests; the run ends with a partial report
+        self.live: dict = {}                     # findings / requests / stage while the run is going (web panel)
 
     def _say(self, msg):
         log.info(msg)
@@ -95,6 +98,7 @@ class VerificationPipeline:
         t_all = time.perf_counter()
 
         def timed(stage, fn):
+            self.live["stage"] = stage
             t0 = time.perf_counter()
             try:
                 return fn()
@@ -112,6 +116,7 @@ class VerificationPipeline:
         regions = timed("discrepancy_detection", det.run) or []
         fm = FindingManager(view)
         region_findings = {r.id: fm.from_region(r, f"geometry_{r.id}") for r in regions}
+        self.live.update(view=view, findings=fm, stage="geometry checks")
 
         caps = timed("model_capabilities", lambda: self.client.check_capabilities())
         vision_on = bool(caps and caps.usable and cfg["model"]["provider"] != "none")
@@ -119,7 +124,8 @@ class VerificationPipeline:
             why = "; ".join((caps.errors if caps else []) or (caps.notes if caps else []) or ["no capabilities"])
             self._say(f"vision model not used ({why}): deterministic findings only")
         cache_dir = cfg.get("cache.dir") or os.path.join(out, "cache")
-        mgr = InspectionManager(self.client, cfg, cache_dir)
+        mgr = InspectionManager(self.client, cfg, cache_dir, stop_event=self.stop_event)
+        self.live["manager"] = mgr
         crops = CropGenerator(view, cfg, Annotations(det.missing_lines, det.conflict_ids, det.uncertain_ids), img_dir)
         ctx = InspectorContext(view, cfg, self.client, mgr, fm, crops, self.catalog, regions, region_findings,
                                progress=self.progress)
@@ -242,7 +248,7 @@ class VerificationPipeline:
                  "history": os.path.join(out, "correction_history.jsonl")}
         with open(paths["corrections_layer2"], "w", encoding="utf-8") as fh:
             json.dump(applied or {}, fh, indent=1)
-        # complete corrections (the user's own + Layer 3's): for --corrections or the web app's "Upload corrections"
+        # complete corrections (the user's own + Layer 3's): for --corrections or the web app's "Load corrections"
         with open(paths["corrections_full"], "w", encoding="utf-8") as fh:
             json.dump(merge_fragments(base_corrections or {}, [applied] if applied else []), fh, indent=1)
         write_html(report, paths["report_html"])
@@ -251,7 +257,7 @@ class VerificationPipeline:
 
 # ---------------------------------------------------------------------- manual approval
 def approve(report_path: str, correction_ids: list[str], cfg: Layer3Config | None = None, out_dir: str | None = None,
-            progress=None) -> dict:
+            progress=None, sympoint_url: str | None = None) -> dict:
     """Mode 3: apply the corrections a person approved, with full validation, on a fresh Layer 2 run.
 
     Writes ``layer3.corrections.json`` (only the approved, applied changes) and
@@ -262,7 +268,7 @@ def approve(report_path: str, correction_ids: list[str], cfg: Layer3Config | Non
     if rep.get("format") != REPORT_FORMAT:
         raise ValueError(f"{report_path} is not a Layer 3 inspection report")
     pipe, st = run_layer2(rep["input_file"], rep.get("method", "rules"), rep.get("base_corrections"),
-                          rep.get("layer2_config") or None, progress=progress)
+                          rep.get("layer2_config") or None, sympoint_url=sympoint_url, progress=progress)
     view = PlanView(st, pipe)
     det = DiscrepancyDetector(view, cfg)
     det.run()

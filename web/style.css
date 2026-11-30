@@ -190,3 +190,29 @@ table.cmp td.better { color: #2e7d32; font-weight: 600; } table.cmp td.worse { c
 /* the empty-state message can hold buttons (restore the last session): they take clicks, the rest stays transparent */
 .empty { z-index: 2; flex-direction: column; text-align: center; gap: 2px; }
 .empty button, .empty a { pointer-events: auto; }
+
+/* Layer 3 panel (local vision-model verification) */
+.l3grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin: 6px 0; }
+.l3grid input { width: 100%; }
+#l3Panel .aigrid select { width: 100%; padding: 4px 6px; }
+.l3bar { height: 5px; background: #e6e8ee; border-radius: 3px; overflow: hidden; margin: 4px 0; }
+.l3bar i { display: block; height: 100%; background: #3a6df0; transition: width .4s; }
+.l3log pre { max-height: 160px; overflow: auto; white-space: pre-wrap; background: #f6f7fa; padding: 4px; }
+.l3filter label { margin-right: 6px; white-space: nowrap; }
+.l3list { margin-top: 6px; }
+.l3row { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; align-items: start; padding: 5px 4px; border-top: 1px solid #eef0f4; cursor: pointer; }
+.l3row:hover { background: #f4f6fb; } .l3row.on { background: #eaf0ff; }
+.l3n { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; border-radius: 10px; color: #fff; text-align: center; font-size: 11px; font-weight: 600; }
+.l3t { min-width: 0; overflow-wrap: anywhere; }
+.l3st { padding: 0 5px; border-radius: 8px; border: 1px solid #c8cbd3; font-size: 11px; }
+.l3st.st-validated, .l3st.st-applied { color: #2e7d32; border-color: #2e7d32; }
+.l3st.st-rejected, .l3st.st-rolled_back { color: #c62828; border-color: #c62828; }
+.l3st.st-proposed { color: #b26a00; border-color: #b26a00; }
+.l3card { border: 1px solid #d5d9e3; border-radius: 8px; padding: 8px; margin: 8px 0; background: #fbfcff; }
+.l3card ul { margin: 2px 0 6px; padding-left: 18px; }
+.l3imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.l3imgs figure { margin: 0; } .l3imgs img { width: 100%; border: 1px solid #d5d9e3; background: #fff; display: block; }
+.l3imgs figcaption { font-size: 10px; color: #667; text-align: center; }
+#svg .l3mark { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-dasharray: 6 3; cursor: pointer; pointer-events: stroke; }
+#svg .l3mark.on { stroke-width: 4; stroke-dasharray: none; }
+#svg .l3num { font-size: 0.35px; font-weight: 700; cursor: pointer; paint-order: stroke; stroke: #fff; stroke-width: 0.06px; }

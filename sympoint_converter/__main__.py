@@ -248,9 +248,24 @@ def cmd_web(a):
         except (ServiceError, ServiceSetupError) as e:
             print(f"Approach 2 is not available until the SymPointV2 service runs:\n{e}\n"
                   "(approach 1 works anyway)", file=sys.stderr)
+    try:  # Layer 3 panel: a local API on this same server (CPython only; optional)
+        from layer3 import web_api as layer3_api
+    except Exception:  # noqa: BLE001
+        layer3_api = None
+
     class Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def do_GET(self):
+            if layer3_api is not None and layer3_api.handle(self, "GET"):
+                return
+            super().do_GET()
+
+        def do_POST(self):
+            if layer3_api is not None and layer3_api.handle(self, "POST"):
+                return
+            self.send_error(404)
 
         def end_headers(self):
             # always the current build: a rebuilt site must never run with a cached old app.js
@@ -261,6 +276,10 @@ def cmd_web(a):
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print(f"web app: {url}  (Ctrl+C stops the web server; the GPU service keeps running: "
           "python -m sympoint_converter server stop)")
+    if layer3_api is not None:
+        prob = layer3_api.deps_problem()
+        print("Layer 3 panel: " + (f"not available ({prob})" if prob else "available (local vision model checks, "
+                                                                          "LM Studio / Ollama settings in the panel)"))
     if not a.no_browser:
         try:
             webbrowser.open(url)

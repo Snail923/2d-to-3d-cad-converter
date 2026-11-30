@@ -1,5 +1,6 @@
 import { Editor3D } from "./editor3d.js";
 import { Validator } from "./validator.js";
+import { Layer3Panel } from "./layer3.js";
 import { clearSession, debounced, loadSession, saveSession } from "./session.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -152,6 +153,7 @@ function download(name, data, type) {
 // background) the first time a command needs it: it processes the saved drawing again, from SymPointV2's
 // cached answer (no GPU), and re-applies the corrections; the screen and the 3D edits are not touched.
 let validator = null;
+let layer3 = null;     // Layer 3 panel (local vision-model verification through python -m sympoint_converter web)
 const scheduleSave = debounced(async () => {
   if (!S.fileBytes || !Object.keys(S.results).length || S.restoring) return;
   try {
@@ -673,6 +675,7 @@ function draw2d(keepView) {
   el("g", { id: "draft" }, world);
   drawPending();
   applyLayerClasses();
+  if (layer3) layer3.drawMarkers();
   if (!keepView || !S.vb) fit();
   else setVB(S.vb);
 }
@@ -1115,6 +1118,7 @@ function addCorr(fn, autoRerun = false) {
 }
 function renderCorr() {
   scheduleSave();
+  if (layer3) layer3.render();          // its "changed since the check" warning follows the corrections
   $("#corrCount").textContent = countCorr();
   $("#corrView").textContent = countCorr() ? JSON.stringify(S.corrections, null, 1) : "No corrections yet.";
 }
@@ -1247,6 +1251,32 @@ try {
     The browser did not give this page a WebGL context. Close other tabs that use 3D / the GPU, check that hardware
     acceleration is on (chrome://gpu), then reload. 2D review, validation and all exports (including .glb) still work.</p>`;
 }
+// Layer 3 panel: findings of a local vision model drawn on the 2D view; approved corrections re-run here
+try {
+  layer3 = new Layer3Panel({
+    root: $("#l3Panel"),
+    getRun: () => ({ fileName: S.fileName, fileBytes: S.fileBytes, method: S.show, corrections: S.corrections,
+      sympoint: { ...spConfig(), url: spEndpoint() } }),
+    world: () => $("#world"),
+    has: (id) => S.byId.has(id),
+    zoomTo: (bb) => {
+      showTab("tab2d");
+      const pad = 1.0, r = svg.getBoundingClientRect(), aspect = r.width / Math.max(r.height, 1);
+      let w = bb[2] - bb[0] + 2 * pad, h = bb[3] - bb[1] + 2 * pad;
+      if (w / h < aspect) w = h * aspect; else h = w / aspect;
+      setVB([(bb[0] + bb[2]) / 2 - w / 2, -(bb[1] + bb[3]) / 2 - h / 2, w, h]);
+    },
+    select: (id) => select(id),
+    applyCorrections: async (c) => {
+      S.history.push(JSON.stringify(S.corrections));
+      S.corrections = Object.assign(emptyCorr(), c);
+      if (S.show) S.corrByMethod[S.show] = S.corrections;
+      renderCorr(); drawPending();
+      await rerun();
+    },
+    setStatus,
+  });
+} catch (e) { console.error("Layer 3 panel unavailable:", e); }
 function showTab(id) {
   $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === id));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === id));

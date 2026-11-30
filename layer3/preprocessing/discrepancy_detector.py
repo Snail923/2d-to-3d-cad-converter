@@ -282,7 +282,8 @@ class DiscrepancyDetector:
                       f"Wall candidate {e.id} was rejected ({reason or 'low confidence'}) although both of its faces "
                       f"are drawn along {sup:.0%} of its length.", "layer3_geometry", element_ids=[e.id],
                       raw_ids=list(e.source_raw_ids)[:20],
-                      evidence=[f"face support {sup:.2f}", f"Layer 2 confidence {e.confidence:.2f}", f"reason: {reason}"]
+                      evidence=[f"face support {sup:.2f}", f"Layer 2 confidence {e.confidence:.2f}"]
+                      + ([f"Layer 2 rejection reason: {reason}"] if reason else [])
                       + ([f"{furn:.0%} of its lines are on furniture layers / blocks"] if furn else []),
                       candidate={"kind": "restore_wall", "element_id": e.id,
                                  "support": round(sup * (0.3 if furn >= 0.5 else 1.0), 3)})

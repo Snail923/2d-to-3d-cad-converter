@@ -17,7 +17,10 @@ class MockVisionClient(VisionModelClient):
 
     def __init__(self, model_cfg: dict | None = None, responder: Callable[[dict], str | dict] | None = None,
                  vision: bool = True, reachable: bool = True):
-        super().__init__({"base_url": "mock://", "model": "mock-vlm", "retry_backoff_s": 0, **(model_cfg or {})})
+        cfg = {"retry_backoff_s": 0, **(model_cfg or {})}
+        cfg["base_url"] = "mock://"
+        cfg["model"] = cfg.get("model") or "mock-vlm"
+        super().__init__(cfg)
         self.responder = responder
         self._vision = vision
         self._reachable = reachable

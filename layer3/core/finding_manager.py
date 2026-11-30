@@ -87,7 +87,7 @@ class FindingManager:
         v = self.v
         if model_bbox is None and model_xy is None:
             return {"coordinate_system": "dxf_world", "x": None, "y": None, "bbox": None, "precision": "unknown",
-                    "model_xy": None}
+                    "model_xy": None, "model_bbox": None}
         if model_xy is None:
             model_xy = ((model_bbox[0] + model_bbox[2]) / 2, (model_bbox[1] + model_bbox[3]) / 2)
         inv = v.dxf_tf.inverse()
@@ -95,6 +95,7 @@ class FindingManager:
         out = {"coordinate_system": "dxf_world", "x": round(float(x), 4), "y": round(float(y), 4), "bbox": None,
                "precision": precision, "model_xy": [round(float(model_xy[0]), 4), round(float(model_xy[1]), 4)]}
         if model_bbox is not None:
+            out["model_bbox"] = [round(float(v), 4) for v in model_bbox]
             P = inv.apply([[model_bbox[0], model_bbox[1]], [model_bbox[2], model_bbox[3]]])
             out["bbox"] = [round(float(min(P[:, 0])), 4), round(float(min(P[:, 1])), 4),
                            round(float(max(P[:, 0])), 4), round(float(max(P[:, 1])), 4)]
