@@ -39,6 +39,10 @@ def answer_without_windows(req):
 
 
 def confirm_windows(req):
+    if req["task"] == "chunk":
+        import re
+        return {"checks": [{"q": q, "answer": "confirm", "is": "window", "confidence": 0.96, "seen": "glazing"}
+                           for q in re.findall(r"^(Q\d+):", req["prompt"], re.M)], "findings": []}
     if req["task"] in ("window", "door", "candidate"):
         return {"analysis": "a", "decision": "confirm", "element_type": "window", "observed_evidence": ["glazing", "jambs"],
                 "confidence": 0.96, "requires_manual_review": False, "explanation": "e"}

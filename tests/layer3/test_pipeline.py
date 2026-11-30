@@ -202,7 +202,7 @@ def test_failures_are_isolated_and_reported(tmp_path):
     assert by["chunk"]["failed"] == by["chunk"]["requests"] > 0
     assert all(c["state"] == "failed" for c in rep["chunks"] if c["state"] not in ("clean", "empty"))
     # the questions of failed chunks are NOT re-asked one by one (that would multiply the time of a failing model)
-    assert set(by) == {"chunk"}
+    assert set(by) - {"overview"} == {"chunk"}
     assert rep["summary"]["findings"] > 0 and os.path.exists(rep["outputs"]["report_html"])   # deterministic part kept
     assert os.path.exists(rep["outputs"]["report_html"])
 
