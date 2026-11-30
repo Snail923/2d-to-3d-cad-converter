@@ -82,6 +82,7 @@ class InspectorContext:
     progress: object = None
     overview: object = None                               # rendered overview CropSet (reused by stage A)
     asked: set = field(default_factory=set)               # region ids already asked to the model (in a chunk)
+    deferred: set = field(default_factory=set)            # regions of chunks over the max_chunks limit (not asked)
     chunks: list = field(default_factory=list)            # live chunk states (web panel)
     dropped_outside_core: int = 0                         # chunk findings located in a neighbour's core (ignored)
 

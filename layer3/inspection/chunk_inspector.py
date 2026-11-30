@@ -132,6 +132,8 @@ def run(ctx: InspectorContext):
     ctx.chunks = []
     for p in planned:
         st = p["state"] if p["state"] != "queued" or id(p) in keep else "over_limit"
+        if st == "over_limit":     # not checked in this run: its questions wait for a run with more chunks
+            ctx.deferred.update(r.id for r in p["regions"])
         ctx.chunks.append({"id": p["spec"].id, "core": p["spec"].meta["core"], "state": st, "questions": 0,
                            "findings": 0, "seconds": None})
     by_id = {ch["id"]: ch for ch in ctx.chunks}

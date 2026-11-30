@@ -8,7 +8,7 @@ from .base import QUESTIONS, InspectorContext, apply_candidate_answer, candidate
 
 def select(ctx: InspectorContext):
     taken = {r.id for r in door_inspector.select(ctx)} | {r.id for r in window_inspector.select(ctx)}
-    return [r for r in ctx.regions if r.id not in taken and r.id not in ctx.asked and r.code in QUESTIONS][: ctx.cfg["limits"]["max_wall_tiles"]]
+    return [r for r in ctx.regions if r.id not in taken and r.id not in ctx.asked and r.id not in ctx.deferred and r.code in QUESTIONS][: ctx.cfg["limits"]["max_wall_tiles"]]
 
 
 def run(ctx: InspectorContext):

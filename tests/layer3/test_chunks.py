@@ -162,3 +162,15 @@ def test_no_think_switch(no_windows, tmp_path):
                                                                                "confidence": 0.3} for q in qs(req)], "findings": []})
     VerificationPipeline(cfg(model={"no_think": True}), client=m).run(pipe, st, str(tmp_path))
     assert all(r["prompt"].rstrip().endswith("/no_think") for r in m.requests)
+
+
+def test_max_chunks_one_sends_one_request(no_windows, tmp_path):
+    """A quick test run: one chunk, one request. The questions of the other chunks are not asked one by one."""
+    pipe, st = no_windows
+    m = MockVisionClient(responder=lambda req: {"checks": [{"q": q, "answer": "uncertain", "is": "other", "confidence": 0.3}
+                                                           for q in qs(req)], "findings": []})
+    c = Layer3Config({"model": {"provider": "mock", "retry_backoff_s": 0}, "chunks": {"max_chunks": 1},
+                      "stages": {"overview": False}}, use_env=False)
+    rep = VerificationPipeline(c, client=m).run(pipe, st, str(tmp_path))
+    assert [r["task"] for r in m.requests] == ["chunk"]          # leftover stages do not ask the other chunks' questions
+    assert any(ch["state"] == "over_limit" for ch in rep["chunks"])

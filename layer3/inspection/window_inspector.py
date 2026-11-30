@@ -12,7 +12,7 @@ def select(ctx: InspectorContext):
     out = [r for r in ctx.regions if r.code in CODES
            or (r.code == "no_host_wall" and any(v.elements.get(e) is not None and v.elements[e].category == "window"
                                                 for e in r.element_ids))]
-    out = [r for r in out if r.id not in ctx.asked]        # already answered inside a chunk
+    out = [r for r in out if r.id not in ctx.asked and r.id not in ctx.deferred]   # answered in a chunk / its chunk is over the limit
     return out[: ctx.cfg["limits"]["max_window_candidates"]]
 
 
