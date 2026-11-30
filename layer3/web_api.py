@@ -154,6 +154,7 @@ class Job:
                     "id": c["correction_id"], "operation": c["operation"], "targets": c["target_element_ids"],
                     "status": c["status"], "reason": c.get("status_reason"), "band": c.get("decision_band"),
                     "combined": (c.get("confidence") or {}).get("combined"), "geometry": c["geometry_status"],
+                    "value": (c.get("parameters") or {}).get("type") or (c.get("parameters") or {}).get("name"),
                     "action": c.get("action")},
                 "proposed_operation": pc.get("operation"),
             })

@@ -19,6 +19,18 @@ const VERDICT_COLOUR = { error: "#d32f2f", possible_error: "#ef6c00", uncertain:
 const PORT_OF = { lmstudio: "http://localhost:1234", ollama: "http://localhost:11434", openai_compatible: "http://localhost:8080" };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// what the statuses mean for a person (internal names stay in the report)
+const STATUS_LABEL = { validated: "passes checks", proposed: "needs exact geometry", rejected: "refused", rolled_back: "refused (trial)",
+  applied: "applied", approved: "approved" };
+const statusLabel = (s) => STATUS_LABEL[s] || s;
+const OP_LABEL = { ADD_WALL: "add wall", REMOVE_FALSE_WALL: "remove wall", MOVE_WALL: "move wall", MERGE_WALL_SEGMENTS: "merge walls",
+  SPLIT_WALL: "open the wall (cut a part)", RECONNECT_WALL: "extend wall to the next one", ADD_DOOR: "add door", ADD_WINDOW: "add window",
+  REMOVE_FALSE_OPENING: "close opening (wall runs through)", MOVE_DOOR: "move door", MOVE_WINDOW: "move window",
+  RESIZE_OPENING: "resize opening", RECLASSIFY_OPENING: "re-type opening", SPLIT_ROOM: "split room", MERGE_ROOM: "merge rooms",
+  REPAIR_ROOM_BOUNDARY: "repair room boundary", RECLASSIFY_ROOM: "re-type room" };
+const opLabel = (c) => `${OP_LABEL[c.operation] || c.operation} ${c.targets.join(", ")}${c.value ? ` → ${c.value}` : ""}`;
+const OPENING_ID = /^(manual_)?(door|window|opening)_\d+/;
+
 function b64(buf) {
   const bytes = new Uint8Array(buf);
   let s = "";
@@ -232,7 +244,7 @@ export class Layer3Panel {
         ${s.provider === "none" ? "" : `<label>address <input data-s="base_url" type="text" spellcheck="false" value="${esc(s.base_url)}"></label>
         <label>model <select data-s="model"><option value="">(the loaded vision model)</option>${[...new Set([s.model, ...this.models].filter(Boolean))].map((m) =>
           `<option ${m === s.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>`}
-        <label>mode <select data-s="mode">${[["suggest", "suggest only (never changes the result)"], ["manual", "suggest, I approve"], ["auto", "apply strong, validated corrections"]].map(([v, t]) =>
+        <label>mode <select data-s="mode">${[["suggest", "suggest only (never changes the result)"], ["manual", "suggest, I approve"], ["auto", "apply strong corrections that pass the checks"]].map(([v, t]) =>
           `<option value="${v}" ${s.mode === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       </div>
       ${s.provider === "none" ? "" : `<div class="row"><button class="btn small" data-do="models">Find models</button></div>`}
@@ -267,13 +279,17 @@ export class Layer3Panel {
         ${rq ? ` · requests ${rq.done}/${rq.planned}${rq.cached ? ` (${rq.cached} cached)` : ""}${rq.invalid ? ` · ${rq.invalid} invalid` : ""}${rq.failed ? ` · ${rq.failed} failed` : ""}${rq.skipped ? ` · ${rq.skipped} skipped` : ""}` : ""}</div>
         <div class="l3bar"><i style="width:${pct}%"></i></div>
         <details class="l3log"><summary class="small muted">log</summary><pre class="mono small">${esc(this.log.slice(-60).join("\n"))}</pre></details>` : ""}
+      ${st && (st.chunks || []).some((c) => c.error) ? `<div class="small err">The model's answer could not be used for
+        ${(st.chunks || []).filter((c) => c.error).length} chunk(s): their findings are geometry-only ("not reviewed").
+        ${(st.chunks || []).filter((c) => c.error).slice(0, 3).map((c) => `<details><summary>${esc(c.id)}: ${esc(c.error.slice(0, 140))}</summary>
+          <pre class="mono small">${esc(c.answer || "(empty answer)")}</pre></details>`).join("")}</div>` : ""}
       ${stale ? `<p class="small err">The drawing, method or corrections changed since this check: its findings may not match any more. Run it again before applying.</p>` : ""}
       ${st && st.state === "done" && st.applied ? `<div class="row"><button class="btn primary small" data-do="loadauto" ${stale ? "disabled" : ""}>Load result (${st.applied} correction(s) applied by Layer 3)</button></div>` : ""}
       ${F.length ? `<div class="l3filter small">${Object.keys(VERDICT_COLOUR).map((v) =>
         `<label style="color:${VERDICT_COLOUR[v]}"><input type="checkbox" data-v="${v}" ${s.show[v] !== false ? "checked" : ""}> ${v.replace("_", " ")} (${counts[v] || 0})</label>`).join(" ")}</div>` : ""}
       ${cur ? this.card(cur, F.indexOf(cur) + 1, stale) : ""}
       ${validated.length ? `<div class="row"><button class="btn primary small" data-do="apply" ${this.busy || stale || !this.checked.size ? "disabled" : ""}>Apply ${this.checked.size} selected</button>
-        <button class="btn small" data-do="all">select all ${validated.length} validated</button></div>` : ""}
+        <button class="btn small" data-do="all" title="corrections that pass the geometry checks (this says nothing about whether the model reviewed them)">select all ${validated.length} that pass checks</button></div>` : ""}
       <div class="l3list">${shown.map(([f, k]) => this.row(f, k + 1)).join("") || (st && st.state === "done" ? "<p class='small muted'>No findings to show.</p>" : "")}</div>`;
     this.bind();
   }
@@ -284,7 +300,7 @@ export class Layer3Panel {
       <span class="l3n" style="background:${VERDICT_COLOUR[f.verdict] || "#555"}">${n}</span>
       <span class="l3t"><b>${esc(f.issue.replace(/_/g, " "))}</b> <span class="muted">${esc(f.category)} · ${esc(f.stage)}</span><br>
       <span class="small">${esc(f.description.slice(0, 110))}${f.description.length > 110 ? "…" : ""}</span>
-      ${c ? `<br><span class="small">${box} ${esc(c.operation)} <span class="l3st st-${esc(c.status)}">${esc(c.status)}</span>${c.combined != null ? ` · ${(+c.combined).toFixed(2)}` : ""}</span>` : ""}</span>
+      ${c ? `<br><span class="small">${box} ${esc(opLabel(c))} <span class="l3st st-${esc(c.status)}">${esc(statusLabel(c.status))}</span>${c.combined != null ? ` · ${(+c.combined).toFixed(2)}` : ""}</span>` : ""}</span>
       <span class="small mono">${f.confidence != null ? (+f.confidence).toFixed(2) : "–"}</span></div>`;
   }
   card(f, n, stale) {
@@ -301,10 +317,14 @@ export class Layer3Panel {
       ${f.model_evidence.length ? `<div class="small"><b>What the model saw</b><ul>${li(f.model_evidence)}</ul></div>` : ""}
       ${f.cad_evidence.length ? `<div class="small"><b>CAD evidence</b><ul>${li(f.cad_evidence)}</ul></div>` : ""}
       <p class="small muted">elements ${esc(f.elements.join(", ") || "—")} · DXF handles ${esc(f.handles.join(", ") || "—")} · DXF (${esc(f.dxf.join(", "))}) ${esc(f.precision || "")}</p>
-      ${c ? `<p class="small"><b>Correction:</b> ${esc(c.operation)} ${esc(c.targets.join(", "))} · <span class="l3st st-${esc(c.status)}">${esc(c.status)}</span>
+      ${f.origin === "deterministic" ? `<p class="small muted">Not reviewed by the model: found by the geometry checks only.</p>` : ""}
+      ${c ? `<p class="small"><b>Correction:</b> ${esc(opLabel(c))} · <span class="l3st st-${esc(c.status)}">${esc(statusLabel(c.status))}</span>
           · ${esc(c.band || "")} ${c.combined != null ? (+c.combined).toFixed(2) : ""} · geometry ${esc(c.geometry)}${c.reason ? `<br><span class="muted">${esc(c.reason)}</span>` : ""}</p>
         ${c.status === "validated" ? `<div class="row"><button class="btn primary small" data-do="one" data-id="${esc(c.id)}" ${stale || this.busy ? "disabled" : ""}>Apply this correction</button></div>` : ""}`
       : (f.proposed_operation && !["NONE", "CONFIRM"].includes(f.proposed_operation) ? `<p class="small muted">Model suggestion: ${esc(f.proposed_operation)} (no exact geometry: review by hand)</p>` : "")}
+      ${(() => { const op = f.elements.find((e) => OPENING_ID.test(e) && this.app.has(e));
+        return op ? `<div class="row"><button class="btn small" data-do="close" data-id="${esc(op)}" ${this.busy ? "disabled" : ""}
+          title="Your decision: ${esc(op)} is not an opening; the wall runs through it (a manual correction, re-run at once)">Close ${esc(op)} (wall runs through)</button></div>` : ""; })()}
       ${f.explanation ? `<details><summary class="small muted">explanation</summary><pre class="mono small">${esc(f.explanation)}</pre></details>` : ""}</div>`;
   }
   bind() {
@@ -317,6 +337,14 @@ export class Layer3Panel {
     on('[data-do="apply"]', "click", () => this.approve([...this.checked]));
     on('[data-do="one"]', "click", (ev) => this.approve([ev.currentTarget.dataset.id]));
     on('[data-do="all"]', "click", () => { for (const f of this.st.findings) if (f.correction && f.correction.status === "validated") this.checked.add(f.correction.id); this.render(); });
+    on('[data-do="close"]', "click", async (ev) => {
+      const id = ev.currentTarget.dataset.id, c = JSON.parse(JSON.stringify(this.app.getRun().corrections || {}));
+      c.status_overrides = { ...(c.status_overrides || {}), [id]: "REJECTED" };
+      this.busy = true; this.msg = `closing ${id}: the wall runs through it…`; this.msgOk = true; this.render();
+      try { await this.loadCorrections(c); this.msg = `${id} closed (manual correction; Undo last reverts it)`; }
+      catch (e) { this.msg = e.message; this.msgOk = false; }
+      finally { this.busy = false; this.render(); }
+    });
     on('[data-do="loadauto"]', "click", async () => { if (this.st.corrections_full) { await this.loadCorrections(this.st.corrections_full); this.render(); } });
     on("[data-s]", "change", (ev) => {
       const k = ev.currentTarget.dataset.s, v = ev.currentTarget.value;

@@ -32,7 +32,7 @@ QUESTIONS = {
     "glazing_in_wall": ("Is there a WINDOW in wall {tag} at the framed place, missing from the reconstruction?",
                         "ADD_WINDOW", "NONE", ("window", "door", "wall")),
     "glazing_in_opening": ("Is opening {tag} a WINDOW (lines run along the wall inside the gap)? Say what the framed "
-                           "symbol is.", "by_type", "NONE", ("window", "door", "opening")),
+                           "symbol is.", "by_type", "by_type", ("window", "door", "opening")),   # "wall"/"nothing": close it
     "window_on_interior_wall": ("Is {tag} really a WINDOW (it is in an interior wall)?", "CONFIRM", "by_type",
                                 ("window", "door")),
     "unidentified_opening": ("What is opening {tag}? Confirm if it is a real opening in the wall and say its type.",

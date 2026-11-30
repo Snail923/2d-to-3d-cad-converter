@@ -103,6 +103,14 @@ const { chromium } = require('playwright'); const fs = require('fs');
   R.corr = await p.evaluate(() => document.querySelector("#corrView").textContent);
   R.statusAfter = await p.evaluate(() => document.querySelector("#status").textContent);
   R.staleAfterApply = /changed since this check/.test(await body());
+  // a finding about an opening offers "Close <id> (wall runs through)": a manual correction, re-run at once
+  await p.click('#l3Panel .l3row:has-text("wrong opening type")');
+  await p.waitForSelector('#l3Panel [data-do="close"]', { timeout: 10000 });
+  R.closeId = await p.evaluate(() => document.querySelector('#l3Panel [data-do="close"]').dataset.id);
+  await p.click('#l3Panel [data-do="close"]');
+  await p.waitForFunction(() => / closed /.test(document.querySelector("#l3Panel .l3body").innerText), null, { timeout: 30000 });
+  R.corrAfterClose = await p.evaluate(() => document.querySelector("#corrView").textContent);
+  R.statusWords = /passes checks|applied/.test(await body()) && !/\bvalidated\b/.test(await body());
   // the user changes the corrections: the panel warns and refuses to apply old findings
   await p.click("#clearCorr");
   R.staleAfterClear = /changed since this check/.test(await body());
@@ -163,6 +171,8 @@ def test_layer3_panel_in_the_web_app(site):
     assert "ACCEPTED" in R["corr"] or "added_" in R["corr"], R["corr"]   # the approved correction is in the page
     assert "Re-run with" in R["statusAfter"]
     assert R["staleAfterApply"] is False and R["staleAfterClear"] is True
+    assert R["closeId"] and f'"{R["closeId"]}": "REJECTED"' in R["corrAfterClose"]
+    assert R["statusWords"]
     assert not R["errors"], R["errors"]
 
 

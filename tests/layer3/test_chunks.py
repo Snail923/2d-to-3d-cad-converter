@@ -174,3 +174,15 @@ def test_max_chunks_one_sends_one_request(no_windows, tmp_path):
     rep = VerificationPipeline(c, client=m).run(pipe, st, str(tmp_path))
     assert [r["task"] for r in m.requests] == ["chunk"]          # leftover stages do not ask the other chunks' questions
     assert any(ch["state"] == "over_limit" for ch in rep["chunks"])
+
+
+def test_answer_wall_closes_a_gap_that_is_not_an_opening(tmp_path):
+    """A gap with lines in it that the model says is just wall: the proposal is to close it, not to re-type it."""
+    pipe, st = run_layer2(D01, config_overrides=NO_WINDOWS)
+    m = MockVisionClient(responder=lambda req: {"checks": [{"q": q, "answer": "reject", "is": "wall", "confidence": 0.95,
+                                                            "seen": "wall lines continue"} for q in qs(req)], "findings": []})
+    rep = VerificationPipeline(cfg(), client=m).run(pipe, st, str(tmp_path))
+    ops = {p["operation"] for p in rep["corrections"]}
+    assert "REMOVE_FALSE_OPENING" in ops and "RECLASSIFY_OPENING" not in ops
+    p = next(p for p in rep["corrections"] if p["operation"] == "REMOVE_FALSE_OPENING")
+    assert p["layer2_corrections"] == {"status_overrides": {p["target_element_ids"][0]: "REJECTED"}}

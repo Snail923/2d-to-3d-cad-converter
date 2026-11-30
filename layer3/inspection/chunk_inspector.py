@@ -180,6 +180,9 @@ def run(ctx: InspectorContext):
         if ch is not None:
             ch["state"] = "done" if rec.status == "completed" else rec.status
             ch["seconds"] = rec.seconds
+            if rec.status != "completed":
+                ch["error"] = (rec.errors[-1] if rec.errors else rec.status)[:300]
+                ch["answer"] = (rec.raw_text or "")[:600]
         if rec.status != "completed":
             # its questions wait for the next run: asking them one by one would multiply the time with a model
             # that is already failing (the log line of this chunk says why)
